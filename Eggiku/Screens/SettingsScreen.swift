@@ -6,7 +6,10 @@ struct SettingsScreen: View {
     @Environment(\.pose) private var pose
     @Environment(\.dismiss) private var dismiss
     @Environment(DownloadStore.self) private var downloads
-    @State private var showsDownloads = false
+    @Environment(HomeServer.self) private var server
+    @Environment(SyncStore.self) private var sync
+    private enum Sheet: String, Identifiable { case server, sync, restore, downloads; var id: String { rawValue } }
+    @State private var sheet: Sheet?
 
     /// Closes up slightly when Glass and Reading wouldn't otherwise end above the crease.
     private var tight: Bool { pose.kind == .unfolded && pose.roomAboveCrease < 366 }
@@ -35,28 +38,44 @@ struct SettingsScreen: View {
                 VStack(spacing: 0) {
                     SectionTitle(title: "Home")
                     Group26 {
-                        SettingRow(title: "Home server") { Text("Not set up") }
+                        link("Home server", server.isSignedIn ? "Signed in" : "Not set up", .server)
                         RowLine()
-                        SettingRow(title: "Sync with Eggiku") { Text("Not set up") }
+                        link("Sync with Eggiku", sync.isOn ? "On" : sync.hasKey ? "Off" : "Not set up", .sync)
+                        RowLine()
+                        link("Restore from Android", "", .restore)
                         RowLine()
                         SettingRow(title: "App signing") { Text(Signing.status) }
                         RowLine()
-                        Button { showsDownloads = true } label: {
-                            SettingRow(title: "Downloads") { Text(downloadSummary); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)) }
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
+                        link("Downloads", downloadSummary, .downloads)
                     }
                 }
             }
             .padding(.horizontal, pose.side).padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
-        .sheet(isPresented: $showsDownloads) { DownloadsScreen().modifier(Themed()) }
+        .sheet(item: $sheet) { sheet in
+            Group {
+                switch sheet {
+                case .server: HomeServerScreen()
+                case .sync: SyncScreen()
+                case .restore: RestoreScreen()
+                case .downloads: DownloadsScreen()
+                }
+            }
+            .modifier(Themed())
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             PageTitle(title: "Settings", symbol: "xmark", buttonTitle: "Close settings") { dismiss() }
                 .padding(.horizontal, pose.side).padding(.bottom, 8).padding(.top, pose.insets.top > 20 ? 0 : 20 - pose.insets.top)
         }
+    }
+
+    private func link(_ title: LocalizedStringKey, _ value: String, _ opens: Sheet) -> some View {
+        Button { sheet = opens } label: {
+            SettingRow(title: title) { Text(value); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)) }
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     private var downloadSummary: String {

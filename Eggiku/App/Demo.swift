@@ -29,6 +29,13 @@ enum Demo {
         return LibraryStore(folder: folder, sources: SourceRegistry(all: [DemoSource()]))
     }
 
+    /// Nothing here is connected or kept.
+    static func home(_ library: LibraryStore) -> (server: HomeServer, sync: SyncStore) {
+        let defaults = UserDefaults(suiteName: "demo")!, secrets = MemorySecrets()
+        let folder = URL.temporaryDirectory.appending(path: "demo-sync-\(UUID().uuidString)")
+        return (HomeServer(registry: library.sources, secrets: secrets, defaults: defaults), SyncStore(library: library, folder: folder, secrets: secrets, defaults: defaults))
+    }
+
     static func fill(_ library: LibraryStore) {
         library.fillDemo()
         guard argument("turn") != nil else { return }

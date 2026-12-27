@@ -31,7 +31,8 @@ import UIKit
         defer { Demo.forced = nil; Demo.forcedGlass = nil }
         let library = Demo.library()
         let downloads = DownloadStore(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), sources: library.sources)
-        let host = UIHostingController(rootView: RootView().environment(Demo.settings()).environment(library).environment(downloads))
+        let home = Demo.home(library)
+        let host = UIHostingController(rootView: RootView().environment(Demo.settings()).environment(library).environment(downloads).environment(home.server).environment(home.sync))
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)

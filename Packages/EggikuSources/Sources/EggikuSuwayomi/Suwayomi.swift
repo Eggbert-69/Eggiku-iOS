@@ -66,13 +66,14 @@ public struct SuwayomiServer: Sendable {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    private struct Question: Encodable { var query: String, variables: [String: Value] }
+    private struct Problem: Decodable { var message: String? }
+    private struct Answer<Reply: Decodable>: Decodable {
+        var data: Reply?
+        var errors: [Problem]?
+    }
+
     func ask<Reply: Decodable>(_ query: String, _ values: [String: Value] = [:]) async throws -> Reply {
-        struct Question: Encodable { var query: String, variables: [String: Value] }
-        struct Answer: Decodable {
-            struct Problem: Decodable { var message: String? }
-            var data: Reply?
-            var errors: [Problem]?
-        }
         // Only the path matters. The transport fills in where the server really is.
         var request = URLRequest(url: URL(string: "\(Self.scheme)://\(profile)/api/graphql")!, timeoutInterval: 60)
         request.httpMethod = "POST"
@@ -80,7 +81,7 @@ public struct SuwayomiServer: Sendable {
         request.httpBody = try JSONEncoder().encode(Question(query: query, variables: values))
         let (data, response) = try await transport.send(request)
         try Self.accept(response)
-        guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else {
+        guard let answer = try? JSONDecoder().decode(Answer<Reply>.self, from: data) else {
             throw response.mimeType == "text/html" ? SourceError.blocked : SourceError.badResponse
         }
         if let problem = answer.errors?.first {

@@ -1,4 +1,5 @@
 import EggikuSourceAPI
+import EggikuSuwayomi
 import ImageIO
 import UIKit
 
@@ -7,7 +8,11 @@ actor ImageLoader {
     static let shared = ImageLoader()
 
     private let memory = NSCache<NSString, UIImage>()
-    private var running: [String: Task<UIImage, any Error>] = [:]
+    private struct Load {
+        var task: Task<UIImage, any Error>
+        var waiting: Set<UUID>
+    }
+    private var running: [String: Load] = [:]
     private let session: URLSession
 
     enum Failure: Error { case badStatus(Int), notAnImage }
@@ -27,22 +32,48 @@ actor ImageLoader {
     func image(_ request: URLRequest, width: Int, report: (@Sendable (ImageReport) async -> Void)? = nil) async throws -> UIImage {
         let key = "\(request.url?.absoluteString ?? "")#\(width)"
         if let hit = memory.object(forKey: key as NSString) { return hit }
-        if let task = running[key] { return try await task.value }
-        let session = session
-        let task = Task.detached(priority: .userInitiated) {
-            let data = try await Self.fetch(request, session, report: report)
-            try Task.checkCancellation()
-            return try Self.decode(data, width: width)
+        let me = UUID()
+        let task: Task<UIImage, any Error>
+        if let load = running[key] {
+            task = load.task
+        } else {
+            let session = session
+            task = Task.detached(priority: .userInitiated) {
+                let data = try await Self.fetch(request, session, report: report)
+                try Task.checkCancellation()
+                return try Self.decode(data, width: width)
+            }
+            running[key] = Load(task: task, waiting: [])
         }
-        running[key] = task
-        defer { running[key] = nil }
-        let image = try await task.value
+        running[key]?.waiting.insert(me)
+        let result = await withTaskCancellationHandler { await task.result } onCancel: { Task { await self.leave(key, me) } }
+        leave(key, me)
+        try Task.checkCancellation()
+        let image = try result.get()
+        // Signed out while it was loading: it belongs to nobody now.
+        if let url = request.url, url.scheme == SuwayomiServer.scheme, HomeAccess.shared.connection(url.host()) == nil { throw Failure.badStatus(401) }
         let cost = (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0)
         memory.setObject(image, forKey: key as NSString, cost: cost)
         return image
     }
 
+    /// Loading stops once nobody is waiting for the picture any more.
+    private func leave(_ key: String, _ id: UUID) {
+        guard running[key]?.waiting.remove(id) != nil, running[key]?.waiting.isEmpty == true else { return }
+        running[key]?.task.cancel()
+        running[key] = nil
+    }
+
     func clearMemory() { memory.removeAllObjects() }
+
+    /// Used when signing in or out, so one account never sees another's pictures.
+    func forgetHome() {
+        for (key, load) in running where key.hasPrefix(SuwayomiServer.scheme) {
+            load.task.cancel()
+            running[key] = nil
+        }
+        memory.removeAllObjects()
+    }
 
     /// True for a whole picture, not one cut off partway.
     nonisolated static func isComplete(_ data: Data) -> Bool {
@@ -57,6 +88,7 @@ actor ImageLoader {
         #endif
         if url.scheme == LocalSource.scheme { return try LocalSource.data(for: url) }
         if url.isFileURL { return try Data(contentsOf: url, options: .mappedIfSafe) }
+        if url.scheme == SuwayomiServer.scheme { return try await fetchHome(url, wifiOnly: !session.configuration.allowsCellularAccess) }
         let start = ContinuousClock.now
         func send(_ success: Bool, _ bytes: Int, _ response: URLResponse?) {
             guard let report else { return }
@@ -75,6 +107,16 @@ actor ImageLoader {
         send(status == 200 && isPicture, data.count, response)
         guard status == 200 else { throw Failure.badStatus(status) }
         guard isPicture else { throw Failure.notAnImage }
+        return data
+    }
+
+    /// Your own server's pictures: signed in, never cached on disk and never reported to anyone.
+    private nonisolated static func fetchHome(_ url: URL, wifiOnly: Bool) async throws -> Data {
+        guard let connection = HomeAccess.shared.connection(url.host()) else { throw Failure.badStatus(401) }
+        let (data, response) = try await connection.picture(url, wifiOnly: wifiOnly)
+        if SuwayomiServer.wantsSignIn(response) { throw Failure.badStatus(401) }
+        guard response.statusCode == 200 else { throw Failure.badStatus(response.statusCode) }
+        guard isComplete(data) else { throw Failure.notAnImage }
         return data
     }
 

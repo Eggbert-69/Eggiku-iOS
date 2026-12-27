@@ -1,4 +1,5 @@
 import EggikuSourceAPI
+import EggikuSuwayomi
 import SwiftUI
 
 enum ChapterOrder: String, CaseIterable {
@@ -107,7 +108,7 @@ struct SeriesScreen: View {
     }
 
     private var details: String {
-        let source = library.sources.source(series.sourceID)?.name ?? series.sourceID
+        let source = library.sources.source(series.sourceID)?.name ?? (series.sourceID.hasPrefix(SuwayomiSource.prefix) ? "Home server, not connected" : series.sourceID)
         let first = series.status == .unknown ? source : "\(source), \(series.status.rawValue)"
         return series.authors.isEmpty ? first : first + "\n" + series.authors.prefix(2).joined(separator: ", ")
     }
@@ -190,7 +191,7 @@ struct SeriesScreen: View {
         case .saving(let part): return "Saving \(part.formatted(.percent.precision(.fractionLength(0))))"
         default: break
         }
-        if let mark, !mark.finished { return "Page \(mark.page + 1) of \(mark.pageCount)" }
+        if let mark, !mark.finished { return mark.pageCount > mark.page ? "Page \(mark.page + 1) of \(mark.pageCount)" : "Page \(mark.page + 1)" }
         if isNext { return "Up next" }
         if let mark { return "Read \(mark.updatedAt.formatted(.dateTime.month(.abbreviated).day()))" }
         return chapter.publishedAt?.formatted(.dateTime.month(.abbreviated).day().year()) ?? ""
@@ -202,7 +203,7 @@ extension Error {
         switch self as? SourceError {
         case .offline: "You're offline."
         case .rateLimited: "Too many requests. Try again in a minute."
-        case .blocked: "The site refused the request."
+        case .blocked: "The source refused the request."
         case .notFound: "This is no longer available."
         case .serverUnavailable: "The site is having trouble."
         case .noPages: "This chapter has no pages to read here."

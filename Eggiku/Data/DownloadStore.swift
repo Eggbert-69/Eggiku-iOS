@@ -30,6 +30,7 @@ final class DownloadStore {
     private var current: (id: String, progress: Double)?
     private var failed: Set<String> = []
     private(set) var onWiFi = false
+    private(set) var problem: String?
 
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let sources: SourceRegistry
@@ -97,10 +98,17 @@ final class DownloadStore {
     }
 
     func delete(_ item: DownloadedChapter) {
-        saved.removeAll { $0.id == item.id }
         // Moved aside first, so downloading it again right away can't be caught by the clean-up.
-        let trash = folder.appending(path: "removed-\(UUID().uuidString)")
-        guard (try? FileManager.default.moveItem(at: Self.place(folder, item.series, item.chapter), to: trash)) != nil else { return }
+        let place = Self.place(folder, item.series, item.chapter)
+        let trash = folder.appending(path: "\(Self.trashName)\(UUID().uuidString)")
+        do { try FileManager.default.moveItem(at: place, to: trash) } catch {
+            guard !FileManager.default.fileExists(atPath: place.path(percentEncoded: false)) else {
+                problem = "A download couldn't be deleted. Try again."
+                return
+            }
+        }
+        problem = nil
+        saved.removeAll { $0.id == item.id }
         Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: trash) }
     }
 
@@ -121,10 +129,11 @@ final class DownloadStore {
                     queue.insert(job, at: 0)
                     let pause = min(600, max(5, date?.timeIntervalSinceNow ?? 60))
                     try? await Task.sleep(for: .seconds(pause))
-                } catch {
+                } catch SourceError.offline where job.automatic {
                     // Lost Wi-Fi: keep it for later instead of calling it failed.
-                    if job.automatic, !onWiFi { queue.append(job) } else { failed.insert(job.id) }
-                }
+                    queue.append(job)
+                    try? await Task.sleep(for: .seconds(15))
+                } catch { failed.insert(job.id) }
                 current = nil
             }
             worker = nil
@@ -137,6 +146,12 @@ final class DownloadStore {
         var set = try await source.pages(chapterID: job.chapter.id)
         var files: [String] = []
         var sizes: [Int] = []
+        // A count that doesn't match what the source listed is asked for once more before it's believed.
+        if job.chapter.pageCount > 0, set.pages.count != job.chapter.pageCount {
+            let second = try await source.pages(chapterID: job.chapter.id)
+            guard second.isSameChapter(as: set.pages) else { throw SourceError.badResponse }
+            set = second
+        }
         var renewed = false
         func renew() async throws {
             let newer = try await source.pages(chapterID: job.chapter.id)
@@ -147,6 +162,7 @@ final class DownloadStore {
             // Page addresses run out after about 15 minutes.
             if set.fetchedAt.timeIntervalSinceNow < -600 { try await renew() }
             var data: Data?
+            var last: any Error = SourceError.serverUnavailable
             for attempt in 0..<3 where data == nil {
                 if job.automatic, !onWiFi { throw SourceError.offline }
                 if attempt > 0 { try await Task.sleep(for: .seconds(2 * attempt)) }
@@ -157,9 +173,14 @@ final class DownloadStore {
                     if renewed { throw SourceError.notFound }
                     renewed = true
                     try await renew()
-                } catch is CancellationError { throw CancellationError() } catch {}
+                } catch ImageLoader.Failure.badStatus(401) { throw SourceError.blocked
+                } catch ImageLoader.Failure.badStatus(429) { throw SourceError.rateLimited(retryAt: nil)
+                } catch is CancellationError { throw CancellationError() } catch { last = error }
             }
-            guard let data else { throw SourceError.serverUnavailable }
+            guard let data else {
+                let offline = (last as? URLError)?.isOffline == true || (last as? SourceError) == .offline
+                throw offline ? SourceError.offline : SourceError.serverUnavailable
+            }
             let name = "\(index).img"
             try await Self.write(data, place.appending(path: name))
             files.append(name)
@@ -174,6 +195,8 @@ final class DownloadStore {
     }
 
     // MARK: Files
+
+    private nonisolated static let trashName = "removed-"
 
     private nonisolated static func place(_ folder: URL, _ series: Series, _ chapter: Chapter) -> URL {
         folder.appending(path: series.key.fileName).appending(path: SeriesKey(sourceID: series.sourceID, seriesID: chapter.id).fileName)
@@ -209,13 +232,16 @@ final class DownloadStore {
         try? root.setResourceValues(values)
         var found: [DownloadedChapter] = []
         for series in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            // Deleted last time, but the app closed before it was cleaned up.
+            if series.lastPathComponent.hasPrefix(trashName) { try? files.removeItem(at: series); continue }
             for chapter in (try? files.contentsOfDirectory(at: series, includingPropertiesForKeys: nil)) ?? [] {
                 let manifest = chapter.appending(path: "chapter.json")
                 let data = try? Data(contentsOf: manifest)
                 // There but not readable right now, for example while the phone is locked. Leave it alone.
                 if data == nil, files.fileExists(atPath: manifest.path(percentEncoded: false)) { continue }
                 if let data,
-                   let item = try? JSONDecoder().decode(DownloadedChapter.self, from: data), isWholeNow(item, chapter, deep: false) {
+                   let item = try? JSONDecoder().decode(DownloadedChapter.self, from: data), isWholeNow(item, chapter, deep: false),
+                   place(folder, item.series, item.chapter).pathComponents.suffix(2) == chapter.pathComponents.suffix(2) {
                     found.append(item)
                 } else {
                     // Unfinished or damaged. It can be downloaded again.

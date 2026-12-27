@@ -50,7 +50,7 @@ struct SearchScreen: View {
             Group26 {
                 ForEach(Array(library.sources.all.enumerated()), id: \.element.id) { index, source in
                     if index > 0 { RowLine() }
-                    SettingRow(title: LocalizedStringKey(source.name)) {
+                    SettingRow(title: "\(source.name)") {
                         Text("\(library.entries.count { $0.series.sourceID == source.id }) in library")
                     }
                 }

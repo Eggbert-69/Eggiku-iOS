@@ -67,6 +67,8 @@ enum CoverMemory {
         return cache
     }()
 
+    static func clear() { covers.removeAllObjects() }
+
     static func cover(_ url: URL?) -> UIImage? { url.flatMap { covers.object(forKey: $0 as NSURL) } }
 
     /// Keeps the sharpest copy seen.

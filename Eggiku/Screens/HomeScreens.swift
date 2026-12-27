@@ -1,0 +1,210 @@
+import EggikuBackup
+import EggikuSuwayomi
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Signs in to your own Suwayomi server and picks which of its sources to use.
+struct HomeServerScreen: View {
+    @Environment(HomeServer.self) private var server
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ""
+    @State private var username = ""
+    @State private var password = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if server.isSignedIn { signedIn } else { signIn }
+                if let problem = server.problem { Section { Label(problem, systemImage: "exclamationmark.triangle") } }
+            }
+            .navigationTitle("Home server").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }
+        }
+        .onAppear { (address, username) = (server.address, server.username) }
+    }
+
+    @ViewBuilder private var signIn: some View {
+        Section {
+            TextField("Address", text: $address, prompt: Text(verbatim: "manga.example.com"))
+                .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField("Username", text: $username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+            SecureField("Password", text: $password).textContentType(.password)
+        } footer: {
+            Text("Your Suwayomi server needs an https address and its own sign-in, set to basic authentication. The password stays in this iPhone's keychain.")
+        }
+        Section {
+            Button {
+                Task {
+                    await server.signIn(address: address, username: username, password: password)
+                    if server.isSignedIn { password = "" }
+                }
+            } label: { WorkingLabel("Sign in", isWorking: server.isWorking) }
+            .disabled(server.isWorking || address.isEmpty || username.isEmpty || password.isEmpty)
+        }
+    }
+
+    @ViewBuilder private var signedIn: some View {
+        let usable = server.sources.filter { !$0.isAdult }, adult = server.sources.count - usable.count
+        Section {
+            LabeledContent("Address", value: server.address)
+            LabeledContent("Username", value: server.username)
+        }
+        Section {
+            ForEach(usable) { source in
+                Toggle(isOn: Binding(get: { server.chosen.contains(source.id) }, set: { server.choose(source, $0) })) {
+                    Text(source.name)
+                    Text(Locale.current.localizedString(forIdentifier: source.language) ?? source.language)
+                }
+                .tint(.green)
+            }
+            if usable.isEmpty { Text("Your server has no sources to use yet.").foregroundStyle(.secondary) }
+        } header: { Text("Sources to use") } footer: {
+            if adult > 0 { Text("\(adult) adult \(adult == 1 ? "source isn't" : "sources aren't") shown.") }
+        }
+        Section {
+            Button { Task { await server.reload() } } label: { WorkingLabel("Check for new sources", isWorking: server.isWorking) }.disabled(server.isWorking)
+            Button("Sign out", role: .destructive) { Task { await server.signOut() } }
+        } footer: { Text("Signing out keeps your library, progress and downloads.") }
+    }
+}
+
+private struct WorkingLabel: View {
+    var title: LocalizedStringKey
+    var isWorking: Bool
+    init(_ title: LocalizedStringKey, isWorking: Bool) { (self.title, self.isWorking) = (title, isWorking) }
+    var body: some View { HStack { Text(title); Spacer(); if isWorking { ProgressView() } } }
+}
+
+struct SyncScreen: View {
+    @Environment(SyncStore.self) private var sync
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ""
+    @State private var key = ""
+    @State private var checking: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if sync.isOn { status } else { setUp }
+                if let problem = sync.problem { Section { Label(problem, systemImage: "exclamationmark.triangle") } }
+                if sync.isOn { series }
+            }
+            .navigationTitle("Sync with Eggiku").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }
+        }
+        .onAppear { address = sync.address }
+        .task { await sync.load() }
+    }
+
+    @ViewBuilder private var setUp: some View {
+        Section {
+            TextField("Address", text: $address, prompt: Text(verbatim: "sync.example.com"))
+                .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            SecureField("API key", text: $key, prompt: sync.hasKey ? Text("Saved") : nil)
+        } footer: {
+            Text("Uses your own SyncYomi server. Try it with a test library first. The key stays in this iPhone's keychain.")
+        }
+        Section {
+            Button { Task { await sync.turnOn(address: address, key: key); if sync.isOn { key = "" } } } label: { WorkingLabel("Turn on", isWorking: sync.isSyncing) }
+                .disabled(sync.isSyncing || address.isEmpty || (key.isEmpty && !sync.hasKey))
+            if sync.hasKey { Button("Forget API key", role: .destructive) { sync.turnOff(forgetKey: true) } }
+        } footer: { Text("Nothing syncs until you choose series.") }
+    }
+
+    @ViewBuilder private var status: some View {
+        Section {
+            LabeledContent("Server", value: sync.address)
+            LabeledContent("Last sync") { if let date = sync.lastSync { Text(date, format: .relative(presentation: .named)) } else { Text("Not yet") } }
+            Button { Task { await sync.sync(asked: true) } } label: { WorkingLabel("Sync now", isWorking: sync.isSyncing) }.disabled(sync.isSyncing || sync.chosen.isEmpty)
+            Button("Turn off", role: .destructive) { sync.turnOff() }
+        }
+    }
+
+    private var series: some View {
+        Section {
+            ForEach(sync.candidates) { entry in
+                let id = entry.series.id
+                Toggle(isOn: Binding(get: { sync.chosen.contains(id) }, set: { on in
+                    checking = id
+                    Task { await sync.choose(id, on); checking = nil }
+                })) {
+                    Text(entry.series.title)
+                    if let note = sync.notes[id] { Text(note) }
+                }
+                .tint(.green).disabled(checking != nil)
+            }
+            if sync.candidates.isEmpty { Text("Add a MangaDex series to your library first.").foregroundStyle(.secondary) }
+        } header: { Text("Series to sync") } footer: {
+            Text("Up to \(SafeSeries.limit), each confirmed with MangaDex as not adult. Sync shares what you've read. It never adds or removes series, so add a series on Android first.")
+        }
+    }
+}
+
+struct RestoreScreen: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @State private var restore = BackupRestore()
+    @State private var picksFile = false
+    @State private var filter = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Button { picksFile = true } label: { WorkingLabel("Choose backup", isWorking: restore.isReading) }.disabled(restore.isReading || restore.isRestoring)
+                } footer: {
+                    Text("Choose a backup made by Eggiku for Android. Settings and downloads aren't restored, and the file isn't changed.")
+                }
+                if let problem = restore.problem { Section { Label(problem, systemImage: "exclamationmark.triangle") } }
+                if let choices = restore.choices { list(choices); skipped(choices) }
+            }
+            .searchable(text: $filter, prompt: "Find a series")
+            .navigationTitle("Restore from Android").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.disabled(restore.isRestoring) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Restore \(restore.picked.count)") { Task { await restore.restorePicked(into: library) } }
+                        .disabled(restore.picked.isEmpty || restore.isRestoring)
+                }
+            }
+        }
+        .interactiveDismissDisabled(restore.isRestoring)
+        // Android's file type isn't known here, so any file can be chosen and is then checked.
+        .fileImporter(isPresented: $picksFile, allowedContentTypes: [.data, .item]) { result in
+            if case .success(let url) = result { Task { await restore.open(url) } }
+        }
+    }
+
+    private func list(_ choices: BackupChoices) -> some View {
+        let shown = filter.isEmpty ? choices.titles : choices.titles.filter { $0.title.localizedCaseInsensitiveContains(filter) }
+        return Section {
+            ForEach(shown) { title in
+                Toggle(isOn: Binding(get: { restore.picked.contains(title.id) }, set: { restore.pick(title.id, $0) })) {
+                    Text(title.title)
+                    switch restore.results[title.id] {
+                    case nil: Text("\(title.readCount) of \(title.chapters.count) chapters read")
+                    case .waiting: Text("Waiting")
+                    case .working: Text("Checking with MangaDex")
+                    case .restored: Text("Restored")
+                    case .skipped(let reason): Text("Skipped: \(reason)")
+                    }
+                }
+                .tint(.green)
+                .disabled(restore.isRestoring || restore.results[title.id] == .restored || (restore.isFull && !restore.picked.contains(title.id)))
+            }
+            if choices.titles.isEmpty { Text("Nothing here could be matched safely.").foregroundStyle(.secondary) }
+        } header: { Text("\(choices.titles.count) matched on MangaDex") } footer: {
+            Text("Choose up to \(SafeSeries.limit). Each is checked with MangaDex, and adult or unrated series are skipped.")
+        }
+    }
+
+    private func skipped(_ choices: BackupChoices) -> some View {
+        Section("Left out") {
+            LabeledContent("Source has no name", value: choices.unnamedSource, format: .number)
+            LabeledContent("Other sources", value: choices.otherSource, format: .number)
+            LabeledContent("Adult", value: choices.adult, format: .number)
+            LabeledContent("Not in your library", value: choices.notInLibrary, format: .number)
+            LabeledContent("Couldn't be read", value: choices.unreadable, format: .number)
+        }
+    }
+}

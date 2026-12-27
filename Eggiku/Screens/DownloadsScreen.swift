@@ -13,6 +13,7 @@ struct DownloadsScreen: View {
                 Section {
                     Toggle("Save next chapters on Wi-Fi", isOn: $settings.savesNext).tint(.green)
                 } footer: { Text("Keeps the next 3 chapters of what you're reading on this iPhone.") }
+                if let problem = downloads.problem { Section { Label(problem, systemImage: "exclamationmark.triangle") } }
                 ForEach(Dictionary(grouping: downloads.saved, by: \.series.key).sorted { $0.value[0].series.title < $1.value[0].series.title }, id: \.key) { _, items in
                     Section(items[0].series.title) {
                         ForEach(items) { item in

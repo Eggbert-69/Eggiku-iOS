@@ -10,6 +10,10 @@ final class LibraryStore {
     private(set) var records: [SeriesKey: SeriesRecord] = [:]
     private(set) var loaded = false
     var problem: String?
+    /// Something about your saved data that you should know straight away.
+    var warning: String?
+    /// Called after new reading progress is safely saved.
+    @ObservationIgnored var onProgress: ((SeriesKey) -> Void)?
 
     @ObservationIgnored private let files: SafeFiles
     @ObservationIgnored private var revision = 0
@@ -38,7 +42,8 @@ final class LibraryStore {
     /// A file that can't be read is left exactly as it is, and nothing is saved over it.
     private func open<Value: Decodable & Sendable>(_ type: Value.Type, _ name: String) async -> Value? {
         do { return try await files.load(type, name) } catch {
-            problem = "Some saved data couldn't be read. It has been kept as it was."
+            problem = "Some saved data couldn't be read. It has been kept as it was, and nothing will be saved over it."
+            warning = problem
             return nil
         }
     }
@@ -150,7 +155,46 @@ final class LibraryStore {
         recount(series.key)
         let saved = await saveRecord(series.key)
         await saveIndex()
+        if saved { onProgress?(series.key) }
         return saved
+    }
+
+    /// Adds a series from a backup. What's already here is kept unless the backup is newer, and finished stays finished.
+    func restore(_ series: Series, marks: [String: ReadMark], categories: [String], lastRead: Date?) async -> Bool {
+        await load()
+        var record = await record(for: series)
+        for (id, mark) in marks {
+            if let old = record.marks[id], old.finished || old.updatedAt >= mark.updatedAt { continue }
+            record.marks[id] = mark
+        }
+        records[series.key] = record
+        if !contains(series.key) { entries.append(LibraryEntry(series: series)) }
+        if let index = entries.firstIndex(where: { $0.id == series.key }) {
+            for name in categories where !entries[index].categories.contains(name) { entries[index].categories.append(name) }
+            if let lastRead { entries[index].lastReadAt = max(entries[index].lastReadAt ?? .distantPast, lastRead) }
+        }
+        recount(series.key)
+        let saved = await saveRecord(series.key)
+        return await saveIndex() && saved
+    }
+
+    /// Takes newer progress from another device. A chapter you've read since `before` is left alone.
+    func take(_ marks: [String: ReadMark], over before: [String: ReadMark], key: SeriesKey) async -> Set<String> {
+        guard var record = records[key] else { return [] }
+        var taken: Set<String> = []
+        for (id, mark) in marks where record.marks[id] == before[id] {
+            record.marks[id] = mark
+            taken.insert(id)
+        }
+        guard !taken.isEmpty else { return [] }
+        records[key] = record
+        if let index = entries.firstIndex(where: { $0.id == key }), let latest = taken.compactMap({ marks[$0]?.updatedAt }).max() {
+            entries[index].lastReadAt = max(entries[index].lastReadAt ?? .distantPast, latest)
+        }
+        recount(key)
+        guard await saveRecord(key) else { return [] }
+        await saveIndex()
+        return taken
     }
 
     private func recount(_ key: SeriesKey) {
@@ -161,13 +205,19 @@ final class LibraryStore {
         entries[index].nextLabel = record.next?.label
     }
 
-    private func saveIndex() async {
+    @discardableResult
+    private func saveIndex() async -> Bool {
         do {
             revision += 1
             let (entries, news, revision) = (entries, news, revision)
             try await files.save(entries, "library.json", revision: revision)
             try await files.save(news, "new.json", revision: revision)
-        } catch { problem = "Your library couldn't be saved" }
+            return true
+        } catch {
+            problem = "Your library couldn't be saved"
+            warning = problem
+            return false
+        }
     }
 
     @discardableResult
@@ -179,6 +229,7 @@ final class LibraryStore {
             return true
         } catch {
             problem = "Your progress couldn't be saved"
+            warning = problem
             return false
         }
     }

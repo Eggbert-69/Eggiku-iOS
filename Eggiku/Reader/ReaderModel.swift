@@ -32,6 +32,7 @@ final class ReaderModel {
     @ObservationIgnored private let savesNext: Bool
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var renewing: (id: String, task: Task<Void, Never>)?
 
     init(series: Series, chapter: Chapter, library: LibraryStore, downloads: DownloadStore, savesNext: Bool) {
         self.series = series
@@ -85,6 +86,16 @@ final class ReaderModel {
 
     /// Page addresses run out, so a failed page asks for new ones. Your place doesn't change.
     func renewPages() async {
+        // Several pages often fail together. They wait for the same new addresses.
+        let id = chapter.id
+        if let renewing, renewing.id == id { return await renewing.task.value }
+        let task = Task { await fetchNewAddresses() }
+        renewing = (id, task)
+        await task.value
+        if renewing?.id == id { renewing = nil }
+    }
+
+    private func fetchNewAddresses() async {
         let chapter = chapter
         // A saved copy that has lost pages is dropped, so the pages come from the source again.
         await downloads.check(series, chapter)
