@@ -34,7 +34,7 @@ final class PageLayout: UICollectionViewLayout {
             return (frames, CGSize(width: size.width, height: max(y, size.height)))
         case .pages(let rightToLeft):
             let count = ratios.count
-            let frames = ratios.indices.map { CGRect(x: CGFloat(rightToLeft ? count - 1 - $0 : $0) * size.width, y: 0, width: size.width, height: size.height) }
+            let frames = ratios.indices.map { CGRect(x: CGFloat(rightToLeft ? count - 1 - $0 : $0) * size.width, y: 0, width: size.width, height: size.height).insetBy(dx: min(margin, size.width * 0.3), dy: 0) }
             return (frames, CGSize(width: size.width * CGFloat(count), height: size.height))
         }
     }
@@ -76,7 +76,7 @@ final class PageLayout: UICollectionViewLayout {
         let frame = frames[place.page]
         switch style {
         case .strip: return CGPoint(x: 0, y: min(max(0, content.height - viewport.height), frame.minY + frame.height * place.fraction))
-        case .pages: return CGPoint(x: frame.minX, y: 0)
+        case .pages(let rightToLeft): return CGPoint(x: CGFloat(rightToLeft ? frames.count - 1 - place.page : place.page) * viewport.width, y: 0)
         }
     }
 }

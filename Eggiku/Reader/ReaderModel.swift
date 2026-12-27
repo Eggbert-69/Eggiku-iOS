@@ -22,7 +22,8 @@ final class ReaderModel {
     private(set) var newer: Chapter?
     var showsControls = true
 
-    @ObservationIgnored private var place = PagePlace()
+    /// Where you are now. `jump` is only a request to go somewhere.
+    @ObservationIgnored private(set) var place = PagePlace()
     @ObservationIgnored private var reachedEnd = false
     /// When you last moved. Cleared only once that move is safely saved.
     @ObservationIgnored private var movedAt: Date?
@@ -39,6 +40,8 @@ final class ReaderModel {
         self.downloads = downloads
         self.savesNext = savesNext
     }
+
+    var hasMoved: Bool { movedAt != nil }
 
     func toggleControls() { withAnimation(Motion.quick) { showsControls.toggle() } }
     func hideControls() { if showsControls { withAnimation(Motion.quick) { showsControls = false } } }
@@ -98,6 +101,7 @@ final class ReaderModel {
         chapter = next
         pages = []
         page = 0
+        place = PagePlace()
         generation += 1
         load()
     }

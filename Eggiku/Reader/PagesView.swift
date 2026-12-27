@@ -15,13 +15,18 @@ struct PagesView: UIViewControllerRepresentable {
 
 final class PagesController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
     private let model: ReaderModel
-    private let layout = PageLayout()
-    private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    let layout = PageLayout()
+    private(set) lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
     private var pages: [PageImage] = []
     private var generation = -1
     private var mode: ReadingMode?
     private var jumpID = 0
-    private var place = PagePlace()
+    /// The page and line being read. Only you move it: scrolling, or a jump. When sizes change,
+    /// the scroll position is worked out from this, never the other way round.
+    private(set) var place = PagePlace()
+    /// Real page shapes waiting to be applied together, and the pages whose shape is known.
+    private var newRatios: [Int: CGFloat] = [:]
+    private var known: Set<Int> = []
     private var laidOutSize = CGSize.zero
     private var isPlacing = false
     private var prefetches: [Int: Task<Void, Never>] = [:]
@@ -59,31 +64,35 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
 
     func apply(pages: [PageImage], generation: Int, margin: CGFloat, mode: ReadingMode, jump: ReaderModel.Jump) {
         loadViewIfNeeded()
-        let modeChanged = self.mode != mode
-        if modeChanged {
+        var changed = false
+        if self.mode != mode {
             self.mode = mode
             layout.style = mode == .scroll ? .strip : .pages(rightToLeft: model.series.layout == .rightToLeft)
             collection.isPagingEnabled = mode == .pages
+            changed = true
+        }
+        if layout.margin != margin {
+            layout.margin = margin
+            changed = true
         }
         if self.generation != generation {
             self.generation = generation
             self.pages = pages
             prefetches.values.forEach { $0.cancel() }
             prefetches = [:]
+            newRatios = [:]
+            known = []
             layout.reset(count: pages.count)
-            layout.margin = margin
-            place = jump.place
-            jumpID = jump.id
+            // The model knows where you are now, even if this view had to be made again.
+            place = model.place
             collection.reloadData()
-            settle()
-        } else if modeChanged || layout.margin != margin {
-            layout.margin = margin
-            settle()
+            changed = true
         } else if jumpID != jump.id {
-            jumpID = jump.id
             place = jump.place
-            settle()
+            changed = true
         }
+        jumpID = jump.id
+        if changed { settle() }
     }
 
     /// Lays out again and puts the same line of the same page back at the top.
@@ -117,19 +126,37 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         }
     }
 
-    private func gotRatio(_ ratio: CGFloat, at index: Int, generation: Int) {
-        guard generation == self.generation, layout.ratios.indices.contains(index), abs(layout.ratios[index] - ratio) > 0.001 else { return }
-        guard mode == .scroll else { layout.setRatio(ratio, at: index); return }
+    func gotRatio(_ ratio: CGFloat, at index: Int, generation: Int) {
+        guard generation == self.generation, layout.ratios.indices.contains(index) else { return }
+        known.insert(index)
+        let isFirst = newRatios.isEmpty
+        newRatios[index] = ratio
+        // Several pages often arrive at once. They're applied in one step, from one starting point.
+        if isFirst { DispatchQueue.main.async { [weak self] in self?.applyRatios() } }
+    }
+
+    private func applyRatios() {
+        let changes = newRatios.filter { layout.ratios.indices.contains($0.key) && abs(layout.ratios[$0.key] - $0.value) > 0.001 }
+        newRatios = [:]
+        guard !changes.isEmpty else { return checkEnd() }
+        let isMoving = collection.isTracking || collection.isDecelerating
         let size = collection.bounds.size
-        let current = layout.place(at: collection.contentOffset, viewport: size)
-        let before = collection.contentOffset
-        layout.setRatio(ratio, at: index)
-        let (frames, content) = layout.makeFrames(for: size)
-        let after = layout.offset(for: current, in: frames, viewport: size, content: content)
-        // Going through the layout keeps a moving scroll moving.
+        let old = layout.makeFrames(for: size).0
+        changes.forEach { layout.setRatio($0.value, at: $0.key) }
+        guard mode == .scroll else { return }
+        guard isMoving, old.indices.contains(place.page) else {
+            settle()
+            return checkEnd()
+        }
+        // Shifting by the difference, through the layout, keeps a moving scroll moving.
+        let new = layout.makeFrames(for: size).0
+        func line(_ frames: [CGRect]) -> CGFloat { frames[place.page].minY + frames[place.page].height * place.fraction }
         let context = UICollectionViewLayoutInvalidationContext()
-        context.contentOffsetAdjustment = CGPoint(x: 0, y: before.y > 0 ? after.y - before.y : 0)
+        context.contentOffsetAdjustment = CGPoint(x: 0, y: collection.contentOffset.y > 0 ? line(new) - line(old) : 0)
+        isPlacing = true
         layout.invalidateLayout(with: context)
+        collection.layoutIfNeeded()
+        isPlacing = false
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { pages.count }
@@ -156,12 +183,35 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard !isPlacing, collection.bounds.size == laidOutSize, !layout.frames.isEmpty else { return }
+        // In Pages, a page counts once the swipe has landed on it.
+        guard mode == .scroll, !isPlacing, collection.bounds.size == laidOutSize, !layout.frames.isEmpty else { return }
         place = layout.place(at: scrollView.contentOffset, viewport: scrollView.bounds.size)
-        let atEnd = mode == .pages
-            ? place.page == pages.count - 1
-            : scrollView.contentOffset.y + scrollView.bounds.height >= scrollView.contentSize.height - 40
-        model.moved(to: place, atEnd: atEnd)
+        model.moved(to: place, atEnd: isAtEnd)
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { landed() }
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { landed() }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { landed() } }
+
+    func landed() {
+        guard mode == .pages, !isPlacing, collection.bounds.size == laidOutSize, !layout.frames.isEmpty else { return }
+        let page = layout.place(at: collection.contentOffset, viewport: collection.bounds.size).page
+        // Swiping back to the same page keeps your line on it, for when you return to Scroll.
+        guard page != place.page || isAtEnd else { return }
+        if page != place.page { place = PagePlace(page: page) }
+        model.moved(to: place, atEnd: isAtEnd)
+    }
+
+    /// The end counts only once the last page has really loaded.
+    private var isAtEnd: Bool {
+        guard !pages.isEmpty, known.contains(pages.count - 1) else { return false }
+        if mode == .pages { return place.page == pages.count - 1 }
+        return collection.contentOffset.y + collection.bounds.height >= collection.contentSize.height - 40
+    }
+
+    /// For when the last page loads after you've already reached it.
+    private func checkEnd() {
+        if model.hasMoved, isAtEnd { model.moved(to: place, atEnd: true) }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { model.hideControls() }

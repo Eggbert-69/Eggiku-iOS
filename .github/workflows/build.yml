@@ -28,6 +28,9 @@ jobs:
       - name: Screenshots
         if: steps.compile.outcome == 'success' && hashFiles('scripts/ci-screens.sh') != ''
         run: bash scripts/ci-screens.sh
+      - name: Tests on the simulator
+        if: always() && steps.compile.outcome == 'success'
+        run: bash scripts/ci-app-tests.sh
       - name: Publish results
         if: always()
         run: bash scripts/ci-publish.sh
