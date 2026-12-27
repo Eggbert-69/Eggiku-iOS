@@ -88,3 +88,9 @@ private func make(_ fake: FakeServer, id: String = "0", adult: Bool = false, pro
     #expect([1, 10.100000381, 2.25, 3.05, 0].map(SuwayomiSource.label) == ["1", "10.1", "2.25", "3.05", "0"])
     #expect(SuwayomiSource.label(-1) == nil)
 }
+
+@Test func anUnknownSeriesIsCalledMissing() async {
+    // What Suwayomi really answers for a number it doesn't know.
+    let fake = FakeServer(body: #"{"data":null,"errors":[{"message":"Exception while fetching data (/fetchManga) : Collection is empty."}]}"#)
+    await #expect(throws: SourceError.notFound) { try await make(fake).series(id: "99") }
+}

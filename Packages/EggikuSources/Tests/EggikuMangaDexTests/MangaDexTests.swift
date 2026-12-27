@@ -82,11 +82,14 @@ private func feed(_ chapters: [String], total: Int? = nil, offset: Int = 0) -> S
 }
 
 @Test func pagesBuildBothSizes() async throws {
-    let site = FakeSite("{\"baseUrl\":\"https://example.org/token\",\"chapter\":{\"hash\":\"h\",\"data\":[\"1.png\",\"2.png\"],\"dataSaver\":[\"1.jpg\"]}}")
+    let site = FakeSite("{\"baseUrl\":\"https://example.org/token\",\"chapter\":{\"hash\":\"h\",\"data\":[\"1.png\",\"2.png\"],\"dataSaver\":[\"1.jpg\",\"2.jpg\"]}}")
     let set = try await MangaDexSource(transport: site).pages(chapterID: seriesID)
     #expect(set.pages.map { $0.request.url?.absoluteString } == ["https://example.org/token/data/h/1.png", "https://example.org/token/data/h/2.png"])
     #expect(set.pages[0].smallRequest?.url?.absoluteString == "https://example.org/token/data-saver/h/1.jpg")
-    #expect(set.pages[1].smallRequest == nil)
+    #expect(set.pages[1].smallRequest?.url?.lastPathComponent == "2.jpg")
+    // A short list could pair the wrong pictures, so none are used.
+    let short = FakeSite("{\"baseUrl\":\"https://example.org/token\",\"chapter\":{\"hash\":\"h\",\"data\":[\"1.png\",\"2.png\"],\"dataSaver\":[\"2.jpg\"]}}")
+    #expect(try await MangaDexSource(transport: short).pages(chapterID: seriesID).pages.allSatisfy { $0.smallRequest == nil })
 }
 
 @Test func rateLimitStopsFurtherRequests() async throws {

@@ -68,10 +68,8 @@ public struct SuwayomiServer: Sendable {
 
     private struct Question: Encodable { var query: String, variables: [String: Value] }
     private struct Problem: Decodable { var message: String? }
-    private struct Answer<Reply: Decodable>: Decodable {
-        var data: Reply?
-        var errors: [Problem]?
-    }
+    private struct Problems: Decodable { var errors: [Problem]? }
+    private struct Answer<Reply: Decodable>: Decodable { var data: Reply }
 
     func ask<Reply: Decodable>(_ query: String, _ values: [String: Value] = [:]) async throws -> Reply {
         // Only the path matters. The transport fills in where the server really is.
@@ -81,19 +79,20 @@ public struct SuwayomiServer: Sendable {
         request.httpBody = try JSONEncoder().encode(Question(query: query, variables: values))
         let (data, response) = try await transport.send(request)
         try Self.accept(response)
-        guard let answer = try? JSONDecoder().decode(Answer<Reply>.self, from: data) else {
+        // Read first, because a failed request also leaves the rest of the reply empty.
+        guard let problems = try? JSONDecoder().decode(Problems.self, from: data) else {
             throw response.mimeType == "text/html" ? SourceError.blocked : SourceError.badResponse
         }
-        if let problem = answer.errors?.first {
+        if let problem = problems.errors?.first {
             let text = (problem.message ?? "").prefix(300).lowercased()
             // The site behind the source is checking or refusing the server. That's never worked around.
             if ["cloudflare", "captcha", "http error 403", "http error 401"].contains(where: text.contains) { throw SourceError.blocked }
             if text.contains("http error 429") { throw SourceError.rateLimited(retryAt: nil) }
-            if text.contains("not found") || text.contains("nosuchelement") || text.contains("http error 404") { throw SourceError.notFound }
+            if text.contains("not found") || text.contains("collection is empty") || text.contains("nosuchelement") || text.contains("http error 404") { throw SourceError.notFound }
             throw SourceError.serverUnavailable
         }
-        guard let reply = answer.data else { throw SourceError.badResponse }
-        return reply
+        guard let answer = try? JSONDecoder().decode(Answer<Reply>.self, from: data) else { throw SourceError.badResponse }
+        return answer.data
     }
 
     /// Suwayomi refuses signed-out requests with a 404 that also asks for a sign-in, so that is checked first.
