@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci-retry]
   workflow_dispatch:
 
 permissions:
