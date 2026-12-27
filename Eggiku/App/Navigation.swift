@@ -9,7 +9,7 @@ struct SeriesRoute: Hashable {
 /// Screens that open inside a tab.
 enum Route: Hashable {
     case series(SeriesRoute)
-    case source(String)
+    case source(String, Shelf)
 }
 
 struct ReaderRoute: Identifiable, Hashable {
@@ -23,7 +23,7 @@ struct ScreenActions {
     var open: (Series, String) -> Void = { _, _ in }
     var read: (Series, Chapter, String) -> Void = { _, _, _ in }
     var settings: () -> Void = {}
-    var browse: (String) -> Void = { _ in }
+    var browse: (String, Shelf) -> Void = { _, _ in }
 }
 
 extension EnvironmentValues {
@@ -66,7 +66,7 @@ struct ScreenStack<Content: View>: View {
             open: { path.append(.series(SeriesRoute(series: $0, zoomID: $1))) },
             read: { reader = ReaderRoute(series: $0, chapter: $1, zoomID: $2) },
             settings: { showsSettings = true },
-            browse: { path.append(.source($0)) })
+            browse: { path.append(.source($0, $1)) })
     }
 
     var body: some View {
@@ -83,8 +83,8 @@ struct ScreenStack<Content: View>: View {
                             .background { Backdrop() }
                             .navigationTransition(.zoom(sourceID: route.zoomID, in: space))
                             .toolbarVisibility(.hidden, for: .tabBar)
-                    case .source(let id):
-                        PoseReader { BrowseScreen(sourceID: id) }
+                    case .source(let id, let shelf):
+                        PoseReader { SourceScreen(sourceID: id, shelf: shelf) }
                             .background { Backdrop() }
                             .toolbarVisibility(.hidden, for: .tabBar)
                     }

@@ -7,6 +7,8 @@ import Observation
 final class LibraryStore {
     private(set) var entries: [LibraryEntry] = []
     private(set) var news: [NewChapter] = []
+    /// One line per series, newest first. Clearing it never touches your progress.
+    private(set) var history: [HistoryItem] = []
     private(set) var records: [SeriesKey: SeriesRecord] = [:]
     private(set) var loaded = false
     var problem: String?
@@ -33,10 +35,61 @@ final class LibraryStore {
             entries = await open([LibraryEntry].self, "library.json") ?? []
             news = await open([NewChapter].self, "new.json") ?? []
             if let hero { _ = await record(for: hero.series) }
+            if let saved = await open([HistoryItem].self, "history.json") { history = saved } else { await startHistory() }
             loaded = true
         }
         loading = task
         await task.value
+    }
+
+    /// The first time, history starts with what your library already knows.
+    private func startHistory() async {
+        for entry in entries where entry.lastReadAt != nil {
+            let record = await record(for: entry.series)
+            let last = record.marks.filter { $0.value.byHand != true && $0.value.isStarted }.max { $0.value.updatedAt < $1.value.updatedAt }
+            guard let last, let chapter = record.chapters.first(where: { $0.id == last.key }) else { continue }
+            history.append(HistoryItem(series: entry.series, chapter: chapter, mark: last.value))
+        }
+        history.sort { $0.readAt > $1.readAt }
+        if !history.isEmpty { await saveHistory() }
+    }
+
+    private func remember(_ item: HistoryItem) async {
+        if let old = history.first(where: { $0.id == item.id }), old.readAt > item.readAt { return }
+        history.removeAll { $0.id == item.id }
+        history.insert(item, at: 0)
+        history = Array(history.prefix(300))
+        await saveHistory()
+    }
+
+    func forget(_ key: SeriesKey) async {
+        history.removeAll { $0.id == key }
+        await saveHistory()
+    }
+
+    func clearHistory() async {
+        history = []
+        await saveHistory()
+    }
+
+    /// The chapter to open from a line of history: the same one, or the one after it once it's finished.
+    func continuing(_ item: HistoryItem) -> Chapter? {
+        guard item.finished else { return item.chapter }
+        guard let list = records[item.id]?.readable, let index = list.firstIndex(where: { $0.id == item.chapter.id }), index > 0 else { return nil }
+        return list[index - 1]
+    }
+
+    @discardableResult
+    private func saveHistory() async -> Bool {
+        revision += 1
+        let (history, revision) = (history, revision)
+        do {
+            try await files.save(history, "history.json", revision: revision)
+            return true
+        } catch {
+            problem = "Your history couldn't be saved"
+            return false
+        }
     }
 
     /// A file that can't be read is left exactly as it is, and nothing is saved over it.
@@ -181,6 +234,7 @@ final class LibraryStore {
         recount(series.key)
         let saved = await saveRecord(series.key)
         await saveIndex()
+        await remember(HistoryItem(series: series, chapter: chapter, mark: mark))
         if saved { onProgress?(series.key) }
         return saved
     }
@@ -243,7 +297,7 @@ final class LibraryStore {
                 let saved = try await files.load(SeriesRecord.self, "series/\(entry.id.fileName).json")
                 items.append(LibraryBackup.Item(entry: entry, record: records[entry.id] ?? saved ?? SeriesRecord()))
             }
-            return LibraryBackup(items: items, news: news)
+            return LibraryBackup(items: items, news: news, history: history)
         } catch { throw LibraryBackup.Failure.damagedLibrary }
     }
 
@@ -274,6 +328,13 @@ final class LibraryStore {
         }
         let listed = Set(news.map(\.id))
         news = Array((news + backup.news.filter { !listed.contains($0.id) }).sorted { $0.foundAt > $1.foundAt }.prefix(300))
+        for item in backup.history ?? [] {
+            if let old = history.first(where: { $0.id == item.id }), old.readAt >= item.readAt { continue }
+            history.removeAll { $0.id == item.id }
+            history.append(item)
+        }
+        history = Array(history.sorted { $0.readAt > $1.readAt }.prefix(300))
+        saved = await saveHistory() && saved
         return await saveIndex() && saved
     }
 
@@ -350,6 +411,13 @@ extension LibraryStore {
             entries.append(LibraryEntry(
                 series: series, lastReadAt: .now.addingTimeInterval(-Double(index) * 3600),
                 total: DemoSource.counts[index], read: DemoSource.read[index], nextLabel: record.next?.label))
+        }
+        history = [0, 5, 2, 3, 7, 1, 9].enumerated().map { place, index in
+            let read = DemoSource.read[index], chapters = DemoSource.chapters(index)
+            let finished = [2, 3, 1].contains(index)
+            let time = place < 3 ? Date.now.addingTimeInterval(-Double(place) - 1) : Calendar.current.startOfDay(for: .now).addingTimeInterval(-3600 * Double(place))
+            return HistoryItem(series: DemoSource.series(index), chapter: chapters[DemoSource.counts[index] - read - (finished ? 0 : 1)],
+                               mark: ReadMark(page: finished ? 11 : 3 + place, pageCount: 12, finished: finished, updatedAt: time))
         }
         news = [1, 5, 3, 7, 2, 4, 9, 10].enumerated().map { place, index in
             NewChapter(series: DemoSource.series(index), chapter: DemoSource.chapters(index)[0],

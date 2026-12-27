@@ -94,6 +94,21 @@ nonisolated struct SeriesRecord: Codable, Sendable {
     }
 }
 
+/// The last thing you read in one series.
+nonisolated struct HistoryItem: Codable, Hashable, Identifiable, Sendable {
+    var series: Series
+    var chapter: Chapter
+    var page = 0
+    var pageCount = 0
+    var finished = false
+    var readAt: Date
+    var id: SeriesKey { series.key }
+
+    init(series: Series, chapter: Chapter, mark: ReadMark) {
+        (self.series, self.chapter, page, pageCount, finished, readAt) = (series, chapter, mark.page, mark.pageCount, mark.finished, mark.updatedAt)
+    }
+}
+
 nonisolated struct NewChapter: Codable, Hashable, Identifiable, Sendable {
     var series: Series
     var chapter: Chapter

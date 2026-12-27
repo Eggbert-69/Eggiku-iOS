@@ -180,3 +180,65 @@ private func empty(_ folder: URL = temporary()) -> LibraryStore { LibraryStore(f
         #expect(AboutScreen.plain("  ") == nil)
     }
 }
+
+@MainActor struct HistoryTests {
+    private func read(_ library: LibraryStore, _ index: Int, chapter: Int, page: Int = 3, finished: Bool = false, ago: Double = 0) async {
+        _ = await library.mark(ReadMark(page: page, pageCount: 12, finished: finished, updatedAt: .now.addingTimeInterval(-ago)), chapter: DemoSource.chapters(index)[chapter], series: DemoSource.series(index))
+    }
+
+    @Test func readingIsRememberedEvenOutsideTheLibrary() async throws {
+        let folder = temporary(), library = empty(folder)
+        try await library.refresh(DemoSource.series(1))
+        await read(library, 0, chapter: 4, ago: 60)
+        await read(library, 1, chapter: 2, finished: true, ago: 30)
+        await read(library, 0, chapter: 3, page: 7)
+        #expect(library.entries.isEmpty)
+        #expect(library.history.map(\.series.id) == ["s0", "s1"])
+        #expect(library.history[0].page == 7)
+        #expect(library.continuing(library.history[0])?.id == DemoSource.chapters(0)[3].id)
+        #expect(library.continuing(library.history[1])?.id == DemoSource.chapters(1)[1].id)
+        let reopened = empty(folder)
+        await reopened.load()
+        #expect(reopened.history == library.history)
+    }
+
+    @Test func clearingKeepsProgressAndStaysCleared() async throws {
+        let folder = temporary(), library = empty(folder)
+        let series = DemoSource.series(0)
+        await library.add(series)
+        try await library.refresh(series)
+        await read(library, 0, chapter: 4)
+        await read(library, 1, chapter: 4)
+        await library.forget(DemoSource.series(1).key)
+        #expect(library.history.map(\.series.id) == ["s0"])
+        await library.clearHistory()
+        let reopened = empty(folder)
+        await reopened.load()
+        #expect(reopened.history.isEmpty)
+        #expect(reopened.records[series.key]?.marks[DemoSource.chapters(0)[4].id]?.page == 3)
+    }
+
+    @Test func anOlderLibraryStartsWithItsOwnHistory() async throws {
+        let folder = temporary(), library = empty(folder)
+        let series = DemoSource.series(0)
+        await library.add(series)
+        try await library.refresh(series)
+        await read(library, 0, chapter: 4)
+        // Versions before this one had no history file.
+        try FileManager.default.removeItem(at: folder.appending(path: "history.json"))
+        let updated = empty(folder)
+        await updated.load()
+        #expect(updated.history.map(\.chapter.id) == [DemoSource.chapters(0)[4].id])
+        #expect(updated.history.first?.page == 3)
+    }
+
+    @Test func aBackupCarriesHistory() async throws {
+        let first = empty(), second = empty()
+        await read(first, 0, chapter: 4)
+        await read(second, 1, chapter: 4, ago: 90)
+        let data = try await first.makeBackup().data()
+        let backup = try LibraryBackup(data: data)
+        #expect(await second.restore(backup))
+        #expect(second.history.map(\.series.id) == ["s0", "s1"])
+    }
+}

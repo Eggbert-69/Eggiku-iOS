@@ -20,10 +20,15 @@ nonisolated struct LibraryBackup: Codable, Sendable {
     var madeAt = Date.now
     var items: [Item]
     var news: [NewChapter]
+    var history: [HistoryItem]?
 
     func data() throws -> Data { try JSONEncoder().encode(self) }
 
-    init(items: [Item], news: [NewChapter]) { (self.items, self.news) = (items, news) }
+    init(items: [Item], news: [NewChapter], history: [HistoryItem]) {
+        self.items = items
+        self.news = news
+        self.history = history
+    }
 
     init(data: Data) throws {
         struct Header: Decodable { var kind: String, version: Int }

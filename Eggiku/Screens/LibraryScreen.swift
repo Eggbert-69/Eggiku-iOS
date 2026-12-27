@@ -47,7 +47,7 @@ struct LibraryScreen: View {
         ContentUnavailableView {
             Label("No series yet", systemImage: "books.vertical")
         } description: {
-            Text("Find something in Search and add it to your library.")
+            Text("Find something in Browse and add it to your library.")
         } actions: {
             Button("Settings", action: actions.settings).buttonStyle(.glass)
         }

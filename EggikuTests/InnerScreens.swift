@@ -9,7 +9,7 @@ import UIKit
 @MainActor @Suite(.serialized) struct InnerScreens {
     private static let portrait = CGSize(width: 669, height: 951)
 
-    @Test(arguments: ["library", "series", "about", "browse", "reader", "end", "options", "new", "search", "settings"])
+    @Test(arguments: ["library", "series", "about", "source", "reader", "end", "options", "new", "history", "browse", "settings"])
     func open(screen: String) async throws { try await draw(screen, size: Self.portrait, name: "inner-\(screen)") }
 
     /// Every line in Settings that opens something.
@@ -26,7 +26,7 @@ import UIKit
 
     @Test(arguments: [GlassColor.grey, .red, .purple, .green])
     func colors(glass: GlassColor) async throws {
-        for screen in ["library", "series", "reader", "options", "new", "search", "settings"] {
+        for screen in ["library", "series", "reader", "options", "new", "history", "browse", "settings"] {
             try await draw(screen, size: Self.portrait, name: "inner-\(screen)-\(glass.rawValue)", glass: glass)
         }
     }
