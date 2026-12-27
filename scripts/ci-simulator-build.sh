@@ -5,8 +5,9 @@ mkdir -p build/out
 xcodebuild -version | tee build/out/versions.txt
 xcrun simctl list devices available | grep -iE 'duo|18 pro|-- iOS' >> build/out/versions.txt
 xcrun simctl help 2>&1 | grep -iE 'hinge|fold|pose|ui ' >> build/out/versions.txt
+(cd Packages/EggikuSources && swift test) > build/out/package-tests.txt 2>&1 || { echo "package tests failed"; tail -40 build/out/package-tests.txt; exit 1; }
 start=$(date +%s)
-xcodebuild -scheme Aidoku -configuration Debug -sdk iphonesimulator \
+xcodebuild -scheme Eggiku -configuration Debug -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
   -derivedDataPath build/dd -clonedSourcePackagesDirPath build/spm \
   -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build > build/full.log 2>&1
