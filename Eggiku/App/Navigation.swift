@@ -78,7 +78,6 @@ struct ScreenStack<Content: View>: View {
         .fullScreenCover(item: $reader) { route in
             PoseReader { ReaderScreen(series: route.series, chapter: route.chapter) }
                 .navigationTransition(.zoom(sourceID: route.zoomID, in: space))
-                .toolbarVerticalBehavior(.disabled)
                 .modifier(Themed())
         }
         .fullScreenCover(isPresented: $showsSettings) {
@@ -98,6 +97,8 @@ struct Themed: ViewModifier {
     @Environment(AppSettings.self) private var settings
     func body(content: Content) -> some View {
         content
+            // Keeps the clock along the top on the outer display, so nothing loses width.
+            .toolbarVerticalBehavior(.disabled)
             .tint(settings.glass.palette.ink)
             .environment(\.palette, settings.glass.palette)
             .preferredColorScheme(settings.glass.scheme)

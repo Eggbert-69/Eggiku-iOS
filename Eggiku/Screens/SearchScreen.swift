@@ -36,7 +36,7 @@ struct SearchScreen: View {
                     }
                 }
                 .foregroundStyle(palette.ink).padding(.horizontal, 18).frame(minHeight: 48)
-                .glassEffect(.regular.tint(palette.panel.opacity(0.5)).interactive(), in: .capsule)
+                .glassEffect(.regular.tint(palette.panel).interactive(), in: .capsule)
             }
             .padding(.horizontal, pose.side).padding(.bottom, 12).padding(.top, pose.insets.top > 20 ? 0 : 20 - pose.insets.top)
         }

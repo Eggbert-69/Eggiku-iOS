@@ -18,7 +18,7 @@ struct GlassCircle: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(palette.panel.opacity(0.5)).interactive(), in: .circle)
+        .glassEffect(.regular.tint(palette.panel).interactive(), in: .circle)
     }
 }
 
@@ -171,6 +171,7 @@ struct PageTitle: View {
 struct CoverTile: View {
     @Environment(\.palette) private var palette
     @Environment(\.actions) private var actions
+    @Environment(\.pose) private var pose
     var entry: LibraryEntry
     var place: String
 
@@ -179,7 +180,7 @@ struct CoverTile: View {
         Button { actions.open(entry.series, zoomID) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 CoverArt(url: entry.series.coverURL)
-                    .aspectRatio(0.71, contentMode: .fit)
+                    .aspectRatio(pose.kind == .folded ? 0.83 : 0.76, contentMode: .fit)
                     .overlay(alignment: .bottom) {
                         GeometryReader { proxy in
                             Rectangle().fill(.black.opacity(0.55))

@@ -101,7 +101,7 @@ struct LibraryScreen: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns), spacing: 18) {
                 ForEach(shown) { CoverTile(entry: $0, place: "grid") }
             }
-            .padding(.horizontal, pose.side).padding(.top, 8).padding(.bottom, 100)
+            .padding(.horizontal, pose.side).padding(.top, pose.kind == .folded ? 4 : 8).padding(.bottom, 100)
         }
         .scrollIndicators(.hidden)
         .refreshable { await library.refreshLibrary() }
@@ -122,7 +122,7 @@ struct LibraryScreen: View {
                 } else { settingsButton }
             }
             .padding(.horizontal, pose.side)
-            .padding(.top, pose.kind == .landscape ? max(16, pose.insets.top) : pose.kind == .folded ? 8 : 16)
+            .padding(.top, pose.kind == .landscape ? max(16, pose.insets.top) : pose.kind == .folded ? 4 : 16)
         }
     }
 }

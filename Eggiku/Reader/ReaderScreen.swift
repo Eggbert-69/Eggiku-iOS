@@ -84,7 +84,7 @@ private struct ReaderContent: View {
                 Text(model.chapter.label).font(.caption).foregroundStyle(palette.sub).lineLimit(1)
             }
             .foregroundStyle(palette.ink).padding(.horizontal, 22).frame(minHeight: 48)
-            .glassEffect(.regular.tint(palette.panel.opacity(0.5)), in: .capsule)
+            .glassEffect(.regular.tint(palette.panel), in: .capsule)
             .accessibilityElement(children: .combine)
             Spacer(minLength: 12)
             GlassCircle(title: "Reading options", symbol: "slider.horizontal.3", size: 48) { showsOptions = true }
@@ -104,7 +104,7 @@ private struct ReaderContent: View {
                     .disabled(model.pages.count < 2)
             }
             .padding(.horizontal, 20).frame(minHeight: 48)
-            .glassEffect(.regular.tint(palette.panel.opacity(0.5)), in: .capsule)
+            .glassEffect(.regular.tint(palette.panel), in: .capsule)
             GlassCircle(title: "Next chapter", symbol: "chevron.right", size: 48) { if let newer = model.newer { model.open(newer) } }
                 .disabled(model.newer == nil)
         }
@@ -153,6 +153,8 @@ struct ReadingOptions: View {
             .background(palette.fill, in: .rect(cornerRadius: 24))
         }
         .padding(18)
+        // Keeps Apple's glass, but in your color rather than the page's.
+        .background(palette.panel.opacity(0.75).ignoresSafeArea())
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .presentationDetents([.height(height)])
         .presentationBackgroundInteraction(.enabled)
