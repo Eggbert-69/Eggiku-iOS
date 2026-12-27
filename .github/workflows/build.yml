@@ -13,42 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  simulator:
+  # Everything that needs a Mac shares one, since they can be hard to get.
+  mac:
     if: github.ref != 'refs/heads/packages'
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v4
         with:
           path: build/spm
           key: spm-${{ hashFiles('**/Package.resolved') }}
-      - name: Compile for the simulator
-        id: compile
-        run: bash scripts/ci-simulator-build.sh
-      - name: Screenshots
-        if: steps.compile.outcome == 'success' && hashFiles('scripts/ci-screens.sh') != ''
-        run: bash scripts/ci-screens.sh
-      - name: Tests on the simulator
-        if: always() && steps.compile.outcome == 'success'
-        run: bash scripts/ci-app-tests.sh
-      - name: Publish results
-        if: always()
-        run: bash scripts/ci-publish.sh
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # Checks the release build for a real iPhone. The app itself is never uploaded here.
-  device:
-    if: github.ref != 'refs/heads/packages'
-    runs-on: xcode-27
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      # Checks the release build for a real iPhone. The app itself is never uploaded here.
       - name: Compile for iPhone
         run: |
           mkdir -p build
@@ -58,9 +34,25 @@ jobs:
           echo "exit $code" >> build/device-short.log
           exit $code
         shell: bash {0}
-      - name: Keep the result
+      - name: Keep the iPhone result
         if: always()
         run: bash scripts/ci-note.sh ci-device build/device-short.log
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # A failed iPhone build doesn't hide what the simulator finds.
+      - name: Compile for the simulator
+        id: compile
+        if: always()
+        run: bash scripts/ci-simulator-build.sh
+      - name: Screenshots
+        if: always() && steps.compile.outcome == 'success' && hashFiles('scripts/ci-screens.sh') != ''
+        run: bash scripts/ci-screens.sh
+      - name: Tests on the simulator
+        if: always() && steps.compile.outcome == 'success'
+        run: bash scripts/ci-app-tests.sh
+      - name: Publish results
+        if: always()
+        run: bash scripts/ci-publish.sh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
