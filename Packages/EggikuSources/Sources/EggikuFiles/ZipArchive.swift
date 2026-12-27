@@ -1,3 +1,4 @@
+#if canImport(Compression)
 import Compression
 import Foundation
 
@@ -94,3 +95,4 @@ private struct Reader {
     func u16(_ offset: Int) -> Int? { bytes(offset, 2).map { $0.reversed().reduce(0) { $0 << 8 | Int($1) } } }
     func u32(_ offset: Int) -> Int? { bytes(offset, 4).map { $0.reversed().reduce(0) { $0 << 8 | Int($1) } } }
 }
+#endif

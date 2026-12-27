@@ -156,3 +156,19 @@ func failuresAreNamed(status: Int, error: SourceError) async {
     }
     #expect(Date.now.timeIntervalSince(start) >= 0.38)
 }
+
+@Test func aListThatStopsEarlyKeepsTheOldOne() async {
+    let site = FakeSite { request in
+        let first = request.url!.absoluteString.contains("offset=0")
+        return (200, first ? feed([chapter(1, "1"), chapter(2, "2")], total: 3) : feed([], total: 3, offset: 2), [:])
+    }
+    await #expect(throws: SourceError.badResponse) { try await MangaDexSource(transport: site).chapters(seriesID: seriesID) }
+}
+
+@Test func hugePageNumbersAndUnsafeNamesAreRefused() async throws {
+    let site = FakeSite(#"{"baseUrl":"https://example.network","chapter":{"hash":"h","data":["../../x"],"dataSaver":[]}}"#)
+    let source = MangaDexSource(transport: site)
+    #expect(try await source.popular(page: .max).items.isEmpty)
+    #expect(try await source.popular(page: -5).items.isEmpty)
+    await #expect(throws: SourceError.badResponse) { try await source.pages(chapterID: seriesID) }
+}

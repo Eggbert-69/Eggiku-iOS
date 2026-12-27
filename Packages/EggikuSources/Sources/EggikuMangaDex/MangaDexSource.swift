@@ -34,9 +34,9 @@ public actor MangaDexSource: ComicSource {
 
     private func list(_ query: SearchQuery, page: Int, extra: [(String, String)]) async throws -> ResultPage<Series> {
         let limit = 30
-        let offset = (max(1, page) - 1) * limit
         // MangaDex refuses anything past the first 10,000 results.
-        guard offset + limit <= 10_000, !query.ratings.isEmpty else { return ResultPage(items: [], hasMore: false) }
+        guard page >= 1, page <= 10_000 / limit, !query.ratings.isEmpty else { return ResultPage(items: [], hasMore: false) }
+        let offset = (page - 1) * limit
         var items = [("limit", "\(limit)"), ("offset", "\(offset)"), ("hasAvailableChapters", "true")] + Self.seriesIncludes + extra
         items += query.languages.map { ("availableTranslatedLanguage[]", $0) }
         items += query.ratings.map { ("contentRating[]", $0.rawValue) }
@@ -66,7 +66,9 @@ public actor MangaDexSource: ComicSource {
             all += reply.data.compactMap { chapter($0, seriesID) }.filter { seen.insert($0.id).inserted }
             // Replies can be shorter than asked for, so move on by what actually came.
             offset += reply.data.count
-            if reply.data.isEmpty || offset >= reply.total { break }
+            if offset >= reply.total { break }
+            // A list that stops early would make chapters vanish, so the old list is kept instead.
+            if reply.data.isEmpty { throw SourceError.badResponse }
         }
         return Self.newestFirst(all)
     }
@@ -75,7 +77,9 @@ public actor MangaDexSource: ComicSource {
         let reply: AtHomeReply = try await get("/at-home/server/\(try checked(chapterID))", [], opening: true)
         guard !reply.chapter.data.isEmpty else { throw SourceError.noPages }
         guard let base = URL(string: reply.baseUrl), base.scheme == "https" else { throw SourceError.badResponse }
-        let small = reply.chapter.dataSaver ?? []
+        let small = reply.chapter.dataSaver?.count == reply.chapter.data.count ? reply.chapter.dataSaver ?? [] : []
+        // These go into addresses, so anything that could point elsewhere is refused.
+        guard !([reply.chapter.hash] + reply.chapter.data + small).contains(where: { $0.isEmpty || $0.contains("/") || $0.hasPrefix(".") }) else { throw SourceError.badResponse }
         let pages = reply.chapter.data.enumerated().map { index, file in
             PageImage(
                 index: index,

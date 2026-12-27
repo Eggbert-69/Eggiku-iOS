@@ -1,3 +1,4 @@
+#if canImport(Compression)
 import EggikuFiles
 import Foundation
 import Testing
@@ -24,3 +25,4 @@ private let sample = Data(base64Encoded: "UEsDBBQAAAAIACsgm109rWG+CwAAAFgCAAAHAA
     }
     for length in 0..<sample.count { _ = try? ZipArchive(data: sample.prefix(length)) }
 }
+#endif
