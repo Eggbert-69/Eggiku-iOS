@@ -99,7 +99,7 @@ struct BrowseScreen: View {
                         }
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tapOnly)
                 }
             }
             Text("These sources need English extensions on your Suwayomi server. After installing one, tap its row and check for new sources.")
@@ -117,7 +117,7 @@ struct BrowseScreen: View {
                 }
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tapOnly)
         }
     }
 
