@@ -1,0 +1,35 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: build/spm
+          key: spm-${{ hashFiles('**/Package.resolved') }}
+      - name: Compile for the simulator
+        id: compile
+        run: bash scripts/ci-simulator-build.sh
+      - name: Screenshots
+        if: steps.compile.outcome == 'success' && hashFiles('scripts/ci-screens.sh') != ''
+        run: bash scripts/ci-screens.sh
+      - name: Publish results
+        if: always()
+        run: bash scripts/ci-publish.sh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
