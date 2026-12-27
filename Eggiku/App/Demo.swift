@@ -9,7 +9,9 @@ enum Demo {
         guard let index = all.firstIndex(of: "-\(name)"), index + 1 < all.count else { return nil }
         return all[index + 1]
     }
-    static var screen: String? { argument("demo") }
+    /// Set by tests, which can't pass launch arguments for each screen.
+    static var forced: String?
+    static var screen: String? { forced ?? argument("demo") }
     static var isOn: Bool { screen != nil }
     static var tab: AppTab? { screen.flatMap(AppTab.init) }
 

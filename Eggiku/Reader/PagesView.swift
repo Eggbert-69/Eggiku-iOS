@@ -16,7 +16,7 @@ struct PagesView: UIViewControllerRepresentable {
 final class PagesController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
     private let model: ReaderModel
     let layout = PageLayout()
-    private(set) lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    private(set) lazy var collection = PageStrip(frame: .zero, collectionViewLayout: layout)
     private var pages: [PageImage] = []
     private var generation = -1
     private var mode: ReadingMode?
@@ -31,7 +31,6 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     private var isPlacing = false
     /// Scrolling you asked for without a finger down, like tapping the status bar.
     var isGuided = false
-    private var needsCorrection = false
     private var prefetches: [Int: Task<Void, Never>] = [:]
 
     init(model: ReaderModel) {
@@ -45,6 +44,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         collection.frame = view.bounds
         collection.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collection.backgroundColor = .black
+        collection.didLayout = { [weak self] in self?.holdPlace() }
         collection.contentInsetAdjustmentBehavior = .never
         collection.showsVerticalScrollIndicator = false
         collection.showsHorizontalScrollIndicator = false
@@ -99,7 +99,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     }
 
     /// Lays out again and puts the same line of the same page back at the top.
-    private func settle(checksLeft: Int = 3) {
+    private func settle() {
         guard view.bounds.width > 0 else { return }
         isPlacing = true
         let kept = place
@@ -111,8 +111,6 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         isPlacing = false
         place = kept
         laidOutSize = collection.bounds.size
-        // iOS can still move things in its next layout pass, sometimes without saying so.
-        if checksLeft > 0 { correct(checksLeft: checksLeft - 1) }
     }
 
     override func viewDidLayoutSubviews() {
@@ -191,7 +189,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         // In Pages, a page counts once the swipe has landed on it.
         guard mode == .scroll, !isPlacing, collection.bounds.size == laidOutSize, !layout.frames.isEmpty else { return }
         // After a size change iOS can adjust the position by itself. That isn't reading, so it's put back.
-        guard isMovedByYou else { return correct() }
+        guard isMovedByYou else { return collection.setNeedsLayout() }
         place = layout.place(at: scrollView.contentOffset, viewport: scrollView.bounds.size)
         model.moved(to: place, atEnd: isAtEnd)
     }
@@ -200,17 +198,14 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         collection.isTracking || collection.isDragging || collection.isDecelerating || isGuided || UIAccessibility.isVoiceOverRunning
     }
 
-    private func correct(checksLeft: Int = 3) {
-        guard !needsCorrection else { return }
-        needsCorrection = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            needsCorrection = false
-            guard mode == .scroll, !isMovedByYou, layout.frames.indices.contains(place.page) else { return }
-            collection.layoutIfNeeded()
-            let wanted = layout.offset(for: place, in: layout.frames, viewport: collection.bounds.size, content: layout.collectionViewContentSize)
-            if abs(wanted.y - collection.contentOffset.y) > 0.5 { settle(checksLeft: checksLeft) }
-        }
+    /// Runs inside every layout pass, so a shift made by iOS is undone before it can be seen.
+    private func holdPlace() {
+        guard mode == .scroll, !isPlacing, !isMovedByYou, collection.bounds.size == laidOutSize, layout.frames.indices.contains(place.page) else { return }
+        let wanted = layout.offset(for: place, in: layout.frames, viewport: collection.bounds.size, content: layout.collectionViewContentSize)
+        guard abs(wanted.y - collection.contentOffset.y) > 0.5 else { return }
+        isPlacing = true
+        collection.contentOffset = wanted
+        isPlacing = false
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
@@ -245,6 +240,15 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { model.hideControls() }
+}
+
+final class PageStrip: UICollectionView {
+    var didLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        didLayout?()
+    }
 }
 
 final class PageCell: UICollectionViewCell {

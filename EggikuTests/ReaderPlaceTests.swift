@@ -151,7 +151,8 @@ private func makeStores() -> (LibraryStore, DownloadStore) {
         bench.mode = .scroll
         await bench.update()
         #expect(bench.controller.place == start)
-        #expect(abs(bench.drift) < 1)
+        let drift = bench.drift
+        #expect(abs(drift) < 1, "off by \(drift)")
         // A finished swipe.
         bench.mode = .pages
         await bench.update()

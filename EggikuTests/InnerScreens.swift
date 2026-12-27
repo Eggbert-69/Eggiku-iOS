@@ -1,0 +1,43 @@
+import Foundation
+import SwiftUI
+import Testing
+import UIKit
+@testable import Eggiku
+
+/// Draws each screen at the inner display's size, for comparing with the design.
+/// This checks layout only. It isn't the real display, and nothing folds.
+@MainActor @Suite(.serialized) struct InnerScreens {
+    private static let portrait = CGSize(width: 669, height: 951)
+
+    @Test(arguments: ["library", "series", "reader", "options", "new", "search", "settings"])
+    func open(screen: String) async throws { try await draw(screen, size: Self.portrait, name: "inner-\(screen)") }
+
+    @Test(arguments: ["library", "series", "reader"])
+    func sideways(screen: String) async throws {
+        try await draw(screen, size: CGSize(width: Self.portrait.height, height: Self.portrait.width), name: "wide-\(screen)")
+    }
+
+    private func draw(_ screen: String, size: CGSize, name: String) async throws {
+        guard let folder = ProcessInfo.processInfo.environment["EGGIKU_SHOTS"] else { return }
+        Demo.forced = screen
+        defer { Demo.forced = nil }
+        let library = Demo.library()
+        let downloads = DownloadStore(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), sources: library.sources)
+        let host = UIHostingController(rootView: RootView().environment(Demo.settings()).environment(library).environment(downloads))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.traitOverrides.horizontalSizeClass = .regular
+        window.traitOverrides.verticalSizeClass = .regular
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .seconds(screen == "options" ? 5 : 3.5))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
+        }
+        try #require(image.pngData()).write(to: URL(filePath: folder).appending(path: "\(name).png"))
+    }
+}
