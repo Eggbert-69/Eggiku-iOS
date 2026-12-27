@@ -21,6 +21,7 @@ final class ReaderModel {
     private(set) var older: Chapter?
     private(set) var newer: Chapter?
     var showsControls = true
+    var showsOptions = false
 
     /// Where you are now. `jump` is only a request to go somewhere.
     @ObservationIgnored private(set) var place = PagePlace()
@@ -48,7 +49,11 @@ final class ReaderModel {
 
     var hasMoved: Bool { movedAt != nil }
 
-    func toggleControls() { withAnimation(Motion.quick) { showsControls.toggle() } }
+    /// A tap on the page. With the options open, it only closes them.
+    func toggleControls() {
+        if showsOptions { showsOptions = false; return }
+        withAnimation(Motion.quick) { showsControls.toggle() }
+    }
     func hideControls() { if showsControls { withAnimation(Motion.quick) { showsControls = false } } }
 
     func load() {

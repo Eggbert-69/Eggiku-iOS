@@ -14,6 +14,8 @@ enum Demo {
     static var forcedGlass: GlassColor?
     static var screen: String? { forced ?? argument("demo") }
     static var isOn: Bool { screen != nil }
+    /// The Library partway down.
+    static var isScrolled: Bool { screen == "scrolled" }
     static var tab: AppTab? { screen.flatMap(AppTab.init) }
 
     static func settings() -> AppSettings {

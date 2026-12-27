@@ -97,6 +97,7 @@ struct RootView: View {
         #if DEBUG
         if Demo.isOn { return }
         #endif
+        await library.fetchMissing()
         await library.refreshIfOld()
     }
 }

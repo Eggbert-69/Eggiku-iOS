@@ -28,7 +28,7 @@ struct BrowseScreen: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .topBar {
             VStack(spacing: 12) {
                 PageTitle(title: "Browse", symbol: "line.3.horizontal", buttonTitle: "Settings", zoomID: "settings", action: actions.settings)
                 HStack(spacing: 10) {

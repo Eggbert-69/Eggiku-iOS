@@ -30,7 +30,7 @@ struct HistoryScreen: View {
             .padding(.horizontal, pose.side).padding(.bottom, 90)
         }
         .scrollIndicators(.hidden)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .topBar {
             PageTitle(title: "History", symbol: "line.3.horizontal", buttonTitle: "Settings", zoomID: "settings", action: actions.settings)
                 .padding(.horizontal, pose.side).padding(.bottom, 8).padding(.top, pose.insets.top > 20 ? 0 : 20 - pose.insets.top)
         }

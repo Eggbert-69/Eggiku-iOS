@@ -242,3 +242,48 @@ private func empty(_ folder: URL = temporary()) -> LibraryStore { LibraryStore(f
         #expect(second.history.map(\.series.id) == ["s0", "s1"])
     }
 }
+
+/// Fails the first time, the way a busy site does right after a restore.
+private actor Flaky { var calls = 0; func next() -> Int { calls += 1; return calls } }
+private nonisolated struct FlakySource: ComicSource {
+    let id = "demo", name = "Flaky", count = Flaky()
+    func search(_ query: SearchQuery, page: Int) async throws -> ResultPage<Series> { ResultPage(items: [], hasMore: false) }
+    func latest(page: Int) async throws -> ResultPage<Series> { ResultPage(items: [], hasMore: false) }
+    func popular(page: Int) async throws -> ResultPage<Series> { ResultPage(items: [], hasMore: false) }
+    func series(id: String) async throws -> Series { throw SourceError.notFound }
+    func chapters(seriesID: String) async throws -> [Chapter] {
+        if await count.next() == 1 { throw SourceError.offline }
+        return [Chapter(id: "\(seriesID)-c1", seriesID: seriesID, number: "1", pageCount: 5)]
+    }
+    func pages(chapterID: String) async throws -> PageSet { throw SourceError.noPages }
+    func reportImage(_ report: ImageReport) async {}
+}
+
+@MainActor struct MissingChapterTests {
+    @Test func restoredSeriesGetTheirChaptersLater() async {
+        let source = FlakySource()
+        let library = LibraryStore(folder: temporary(), sources: SourceRegistry(all: [source]))
+        for index in 0..<3 { await library.add(DemoSource.series(index)) }
+        // Offline stops early and forgets nothing.
+        await library.fetchMissing()
+        #expect(library.entries.allSatisfy { $0.total == 0 })
+        await library.fetchMissing()
+        #expect(library.entries.allSatisfy { $0.nextLabel == "Chapter 1" })
+        #expect(await source.count.calls == 4)
+        // Nothing is missing now, so nothing is asked for.
+        await library.fetchMissing()
+        #expect(await source.count.calls == 4)
+    }
+}
+
+@MainActor struct ReaderTapTests {
+    @Test func aTapClosesTheOptionsBeforeAnythingElse() {
+        let library = empty()
+        let model = ReaderModel(series: DemoSource.series(0), chapter: DemoSource.chapters(0)[0], library: library, downloads: DownloadStore(folder: temporary(), sources: library.sources), savesNext: false)
+        model.showsOptions = true
+        model.toggleControls()
+        #expect(!model.showsOptions && model.showsControls)
+        model.toggleControls()
+        #expect(!model.showsControls)
+    }
+}

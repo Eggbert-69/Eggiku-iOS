@@ -31,7 +31,6 @@ private struct ReaderContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showsOptions = false
     @State private var scrubbing = false
 
     private var margin: CGFloat { pose.kind == .folded ? settings.foldedMargin : settings.unfoldedMargin }
@@ -47,14 +46,14 @@ private struct ReaderContent: View {
             }
             .overlay(alignment: .top) { if model.showsControls { top.transition(slide(-1)) } }
             .overlay(alignment: .bottom) { if model.showsControls { bottom.transition(slide(1)) } }
-            .statusBarHidden(!model.showsControls || showsOptions)
+            .statusBarHidden(!model.showsControls || model.showsOptions)
             .persistentSystemOverlays(model.showsControls ? .automatic : .hidden)
-            .sheet(isPresented: $showsOptions) { ReadingOptions(folded: pose.kind == .folded).modifier(Themed()) }
+            .sheet(isPresented: $model.showsOptions) { ReadingOptions(folded: pose.kind == .folded).modifier(Themed()) }
             .onAppear {
                 UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn
                 #if DEBUG
                 if Demo.screen == "end" { Task { try? await Task.sleep(for: .seconds(1.5)); model.goToEnd() } }
-                if Demo.screen == "options" { Task { try? await Task.sleep(for: .seconds(1.5)); showsOptions = true } }
+                if Demo.screen == "options" { Task { try? await Task.sleep(for: .seconds(1.5)); model.showsOptions = true } }
                 #endif
             }
             .onChange(of: settings.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
@@ -94,7 +93,7 @@ private struct ReaderContent: View {
             .accessibilityElement(children: .combine)
             .frame(maxWidth: pose.kind == .landscape ? max(0, pose.crease.minX - inset - 48 - 32) : nil, alignment: .leading)
             Spacer(minLength: 12)
-            GlassCircle(title: "Reading options", symbol: "slider.horizontal.3", size: 48) { showsOptions = true }
+            GlassCircle(title: "Reading options", symbol: "slider.horizontal.3", size: 48) { model.showsOptions = true }
         }
         .padding(.horizontal, inset).padding(.top, max(0, inset - pose.insets.top))
     }

@@ -24,6 +24,7 @@ struct GlassCircle: View {
 
 /// The one solid button: Resume.
 struct SolidButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -35,7 +36,7 @@ struct SolidButtonStyle: ButtonStyle {
             .frame(minHeight: 48)
             .background(palette.button, in: .capsule)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
+            .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.85 : 1)
             .animation(Motion.quick, value: configuration.isPressed)
     }
 }

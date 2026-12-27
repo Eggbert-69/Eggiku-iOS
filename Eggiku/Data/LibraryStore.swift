@@ -21,6 +21,7 @@ final class LibraryStore {
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var refreshing: [SeriesKey: Task<Void, any Error>] = [:]
+    @ObservationIgnored private var tried: Set<SeriesKey> = []
     @ObservationIgnored let sources: SourceRegistry
 
     init(folder: URL, sources: SourceRegistry) {
@@ -192,6 +193,19 @@ final class LibraryStore {
             do { try await refresh(entry.series) } catch is CancellationError { return } catch { failures += 1 }
         }
         if failures > 0 { problem = failures == 1 ? "1 series couldn't be checked" : "\(failures) series couldn't be checked" }
+    }
+
+    /// Series brought over from a backup can arrive before their chapters do. Each is tried once each time the app is opened.
+    func fetchMissing() async {
+        let missing = entries.filter { $0.total == 0 && !tried.contains($0.id) }.sorted { ($0.lastReadAt ?? $0.addedAt) > ($1.lastReadAt ?? $1.addedAt) }
+        for entry in missing {
+            if Task.isCancelled { return }
+            tried.insert(entry.id)
+            do { try await refresh(entry.series) } catch SourceError.offline {
+                tried.remove(entry.id)
+                return
+            } catch {}
+        }
     }
 
     /// Looks for new chapters when you open the app, at most every six hours.

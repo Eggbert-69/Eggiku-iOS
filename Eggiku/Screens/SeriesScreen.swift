@@ -180,7 +180,7 @@ struct SeriesScreen: View {
         }
         .scrollIndicators(.hidden)
         .refreshable { await refresh() }
-        .safeAreaInset(edge: .top, spacing: 4) {
+        .topBar(spacing: 4) {
             SectionTitle(title: "Chapters") {
                 Menu(unreadOnly || savedOnly ? "Filtered" : order.rawValue) {
                     Picker("Order", selection: $order) { ForEach(ChapterOrder.allCases, id: \.self) { Text($0.rawValue) } }
@@ -189,7 +189,7 @@ struct SeriesScreen: View {
                 }
             }
             .padding(.horizontal, pose.side)
-            .padding(.top, pose.kind == .landscape ? max(60, pose.insets.top) : 16)
+            .padding(.top, pose.kind == .landscape ? max(60, pose.insets.top) : 16).padding(.bottom, 4)
         }
     }
 

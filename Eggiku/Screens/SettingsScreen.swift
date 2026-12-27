@@ -88,7 +88,7 @@ struct SettingsScreen: View {
             }
             .modifier(Themed())
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .topBar {
             PageTitle(title: "Settings", symbol: "xmark", buttonTitle: "Close settings") { dismiss() }
                 .padding(.horizontal, pose.side).padding(.bottom, 8).padding(.top, pose.insets.top > 20 ? 0 : 20 - pose.insets.top)
         }

@@ -9,7 +9,7 @@ import UIKit
 @MainActor @Suite(.serialized) struct InnerScreens {
     private static let portrait = CGSize(width: 669, height: 951)
 
-    @Test(arguments: ["library", "series", "about", "source", "reader", "end", "options", "new", "history", "browse", "settings"])
+    @Test(arguments: ["library", "scrolled", "series", "about", "source", "reader", "end", "options", "new", "history", "browse", "settings"])
     func open(screen: String) async throws { try await draw(screen, size: Self.portrait, name: "inner-\(screen)") }
 
     /// Every line in Settings that opens something.
@@ -19,7 +19,7 @@ import UIKit
         try await draw("settings-\(sheet)", size: CGSize(width: 466, height: 678), name: "folded-settings-\(sheet)")
     }
 
-    @Test(arguments: ["library", "series", "reader"])
+    @Test(arguments: ["library", "scrolled", "series", "reader"])
     func sideways(screen: String) async throws {
         try await draw(screen, size: CGSize(width: Self.portrait.height, height: Self.portrait.width), name: "wide-\(screen)")
     }
