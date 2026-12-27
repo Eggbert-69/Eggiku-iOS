@@ -220,7 +220,7 @@ struct SeriesScreen: View {
             }
             .padding(.horizontal, 18).frame(minHeight: pose.kind == .folded ? 53 : 56).contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tapOnly)
         .contextMenu {
             if mark?.finished == true {
                 Button("Mark as unread", systemImage: "circle") { Task { await library.setRead(false, [chapter], series: series) } }
