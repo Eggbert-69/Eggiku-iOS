@@ -13,6 +13,8 @@ final class AppSettings {
     var keepScreenOn: Bool { didSet { defaults.set(keepScreenOn, forKey: "screen.on") } }
     /// Saves the next chapters of what's being read, on Wi-Fi.
     var savesNext: Bool { didSet { defaults.set(savesNext, forKey: "downloads.next") } }
+    /// Deletes a download once you've read it to the end and left it.
+    var deletesRead: Bool { didSet { defaults.set(deletesRead, forKey: "downloads.tidy") } }
     var readingMode: ReadingMode { didSet { defaults.set(readingMode.rawValue, forKey: "reading.mode") } }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -25,6 +27,7 @@ final class AppSettings {
         unfoldedMargin = defaults.double(forKey: "margin.unfolded")
         keepScreenOn = defaults.bool(forKey: "screen.on")
         savesNext = defaults.bool(forKey: "downloads.next")
+        deletesRead = defaults.bool(forKey: "downloads.tidy")
         readingMode = ReadingMode(rawValue: defaults.string(forKey: "reading.mode") ?? "") ?? .scroll
     }
 }

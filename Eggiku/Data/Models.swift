@@ -31,6 +31,10 @@ nonisolated struct ReadMark: Codable, Hashable, Sendable {
     var pageCount = 0
     var finished = false
     var updatedAt = Date.distantPast
+    /// Set when you marked it yourself rather than reading it. That doesn't move where you are.
+    var byHand: Bool?
+    /// False for a chapter you marked unread.
+    var isStarted: Bool { finished || page > 0 || offset > 0 }
 }
 
 /// What the library grid needs. Chapters live in their own file per series.
@@ -76,13 +80,17 @@ nonisolated struct SeriesRecord: Codable, Sendable {
         return result
     }
 
-    /// The chapter to open next: one in progress, otherwise the one after the last finished.
+    /// The chapter to open next: one in progress, otherwise the first unread one after the last you read.
     var next: Chapter? {
         let list = readable
-        let recent = list.enumerated().max { (marks[$0.element.id]?.updatedAt ?? .distantPast) < (marks[$1.element.id]?.updatedAt ?? .distantPast) }
-        guard let recent, let mark = marks[recent.element.id] else { return list.last }
-        if !mark.finished { return recent.element }
-        return recent.offset > 0 ? list[recent.offset - 1] : recent.element
+        func latest(byHand: Bool) -> Int? {
+            list.indices.filter { index in marks[list[index].id].map { ($0.byHand == true) == byHand && (!byHand || $0.finished) } == true }
+                .max { marks[list[$0].id]!.updatedAt < marks[list[$1].id]!.updatedAt }
+        }
+        guard let recent = latest(byHand: false) ?? latest(byHand: true) else { return list.last }
+        if marks[list[recent].id]?.finished != true { return list[recent] }
+        guard recent > 0 else { return list[0] }
+        return list[..<recent].last { marks[$0.id]?.finished != true } ?? list[recent - 1]
     }
 }
 

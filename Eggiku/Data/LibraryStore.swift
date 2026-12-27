@@ -92,6 +92,7 @@ final class LibraryStore {
     func remove(_ key: SeriesKey) async {
         await load()
         entries.removeAll { $0.id == key }
+        news.removeAll { $0.series.key == key }
         await saveIndex()
     }
 
@@ -140,6 +141,14 @@ final class LibraryStore {
         if failures > 0 { problem = failures == 1 ? "1 series couldn't be checked" : "\(failures) series couldn't be checked" }
     }
 
+    /// Looks for new chapters when you open the app, at most every six hours.
+    func refreshIfOld(_ defaults: UserDefaults = .standard) async {
+        let last = defaults.object(forKey: "library.checked") as? Date ?? .distantPast
+        guard loaded, !entries.isEmpty, last.timeIntervalSinceNow < -6 * 3600 else { return }
+        defaults.set(Date.now, forKey: "library.checked")
+        await refreshLibrary()
+    }
+
     /// Returns false if it couldn't be saved, so the reader can try again.
     func mark(_ mark: ReadMark, chapter: Chapter, series: Series) async -> Bool {
         await load()
@@ -157,6 +166,34 @@ final class LibraryStore {
         await saveIndex()
         if saved { onProgress?(series.key) }
         return saved
+    }
+
+    /// Marks chapters read or unread because you asked. Nothing else about the series changes.
+    func setRead(_ read: Bool, _ chapters: [Chapter], series: Series) async {
+        await load()
+        var record = await record(for: series)
+        let now = Date.now
+        // Newest first, so each gets a slightly earlier time and the right chapter comes up next.
+        for (index, chapter) in chapters.enumerated() {
+            let old = record.marks[chapter.id]
+            guard read ? old?.finished != true : old != nil else { continue }
+            record.marks[chapter.id] = ReadMark(pageCount: old?.pageCount ?? chapter.pageCount, finished: read, updatedAt: now.addingTimeInterval(-Double(index) / 1000), byHand: true)
+        }
+        records[series.key] = record
+        recount(series.key)
+        let saved = await saveRecord(series.key)
+        await saveIndex()
+        if saved { onProgress?(series.key) }
+    }
+
+    /// A series always stays in at least one category, so it can't disappear from view.
+    func setCategory(_ name: String, _ on: Bool, key: SeriesKey) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = entries.firstIndex(where: { $0.id == key }) else { return }
+        entries[index].categories.removeAll { $0 == name }
+        if on { entries[index].categories.append(name) }
+        if entries[index].categories.isEmpty { entries[index].categories = ["Favorites"] }
+        await saveIndex()
     }
 
     /// Adds a series from a backup. What's already here is kept unless the backup is newer, and finished stays finished.

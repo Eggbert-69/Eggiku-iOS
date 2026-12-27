@@ -196,6 +196,8 @@ struct PageTitle: View {
 }
 
 struct CoverTile: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(DownloadStore.self) private var downloads
     @Environment(\.palette) private var palette
     @Environment(\.actions) private var actions
     @Environment(\.pose) private var pose
@@ -223,6 +225,7 @@ struct CoverTile: View {
             }
         }
         .buttonStyle(.plain)
+        .contextMenu { SeriesMenu(series: entry.series, library: library, downloads: downloads) { actions.read(entry.series, $0, zoomID) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(entry.series.title), \(entry.left) left")
         .accessibilityAddTraits(.isButton)

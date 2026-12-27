@@ -16,7 +16,7 @@ struct ReaderScreen: View {
         }
         .onAppear {
             guard model == nil else { return }
-            let model = ReaderModel(series: series, chapter: chapter, library: library, downloads: downloads, savesNext: settings.savesNext)
+            let model = ReaderModel(series: series, chapter: chapter, library: library, downloads: downloads, savesNext: settings.savesNext, deletesRead: settings.deletesRead)
             self.model = model
             model.load()
         }
@@ -40,7 +40,11 @@ private struct ReaderContent: View {
     var body: some View {
         PagesView(model: model, margin: margin, mode: settings.readingMode)
             .ignoresSafeArea()
-            .overlay { status }
+            .overlay(alignment: .topLeading) {
+                // With the phone open, messages sit in the first half, off the crease.
+                status.frame(maxWidth: pose.kind == .landscape ? pose.crease.minX : .infinity, maxHeight: pose.kind == .unfolded ? pose.crease.minY : .infinity)
+                    .ignoresSafeArea()
+            }
             .overlay(alignment: .top) { if model.showsControls { top.transition(slide(-1)) } }
             .overlay(alignment: .bottom) { if model.showsControls { bottom.transition(slide(1)) } }
             .statusBarHidden(!model.showsControls || showsOptions)
@@ -56,7 +60,7 @@ private struct ReaderContent: View {
             .onChange(of: phase) { _, phase in if phase != .active { model.finishSaving() } }
             .onDisappear {
                 UIApplication.shared.isIdleTimerDisabled = false
-                model.finishSaving()
+                model.leave()
             }
     }
 

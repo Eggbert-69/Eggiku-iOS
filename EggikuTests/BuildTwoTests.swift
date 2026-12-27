@@ -371,3 +371,66 @@ private nonisolated final class Counter: @unchecked Sendable {
     private var value = 5
     func next() -> Int { lock.withLock { value += 1; return value } }
 }
+
+@MainActor struct ReadingChoiceTests {
+    private let list = (1...6).reversed().map { Chapter(id: "c\($0)", seriesID: "s2", number: "\($0)", pageCount: 12) }
+    private func done(_ time: Double, byHand: Bool? = nil) -> ReadMark { ReadMark(finished: true, updatedAt: day(time), byHand: byHand) }
+
+    @Test func markingByHandDoesNotMoveYourPlace() {
+        var record = SeriesRecord(chapters: list, marks: ["c3": done(1)])
+        #expect(record.next?.id == "c4")
+        record.marks["c1"] = done(2, byHand: true)
+        #expect(record.next?.id == "c4")
+        // Chapters you've marked read are skipped.
+        record.marks["c4"] = done(3, byHand: true)
+        #expect(record.next?.id == "c5")
+        // A chapter you're in the middle of still comes first.
+        record.marks["c2"] = ReadMark(page: 4, pageCount: 12, updatedAt: day(4))
+        #expect(record.next?.id == "c2")
+        #expect(SeriesRecord(chapters: list, marks: ["c1": done(1, byHand: true), "c2": done(2, byHand: true)]).next?.id == "c3")
+        #expect(SeriesRecord(chapters: list).next?.id == "c1")
+    }
+
+    @Test func olderSavedProgressStillOpens() throws {
+        let old = Data(#"{"page":3,"offset":0.5,"pageCount":12,"finished":false,"updatedAt":0}"#.utf8)
+        #expect(try JSONDecoder().decode(ReadMark.self, from: old).page == 3)
+    }
+
+    @Test func chaptersCanBeMarkedBothWaysAndAreKept() async {
+        let folder = temporary(), sources = SourceRegistry(all: [DemoSource()])
+        let store = LibraryStore(folder: folder, sources: sources), series = DemoSource.series(2)
+        let chapters = Array(DemoSource.chapters(2).suffix(3))
+        await store.add(series)
+        await store.setRead(true, chapters, series: series)
+        await store.setRead(false, [chapters[0]], series: series)
+        let again = LibraryStore(folder: folder, sources: sources)
+        await again.load()
+        let marks = await again.record(for: series).marks
+        #expect(marks[chapters[0].id]?.finished == false && marks[chapters[0].id]?.isStarted == false)
+        #expect(marks[chapters[1].id]?.finished == true && marks[chapters[2].id]?.finished == true)
+    }
+
+    @Test func aSeriesAlwaysKeepsACategory() async {
+        let store = LibraryStore(folder: temporary(), sources: SourceRegistry(all: [DemoSource()])), series = DemoSource.series(2)
+        await store.add(series)
+        await store.setCategory(" Weekend ", true, key: series.key)
+        await store.setCategory("Favorites", false, key: series.key)
+        #expect(store.entry(series.key)?.categories == ["Weekend"])
+        await store.setCategory("Weekend", false, key: series.key)
+        #expect(store.entry(series.key)?.categories == ["Favorites"])
+    }
+
+    @Test(arguments: [true, false]) func onlyFinishedDownloadsAreTidiedAway(toTheEnd: Bool) async throws {
+        let sources = SourceRegistry(all: [DemoSource()]), series = DemoSource.series(2), chapter = DemoSource.chapters(2)[5]
+        let store = LibraryStore(folder: temporary(), sources: sources), downloads = DownloadStore(folder: temporary(), sources: sources)
+        downloads.download(series, [chapter])
+        for _ in 0..<200 where downloads.state(series, chapter) != .saved { try await Task.sleep(for: .milliseconds(20)) }
+        let model = ReaderModel(series: series, chapter: chapter, library: store, downloads: downloads, savesNext: false, deletesRead: true)
+        model.load()
+        for _ in 0..<200 where model.pages.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        model.moved(to: PagePlace(page: toTheEnd ? 11 : 6), atEnd: toTheEnd)
+        model.leave()
+        for _ in 0..<(toTheEnd ? 100 : 15) where downloads.state(series, chapter) == .saved { try await Task.sleep(for: .milliseconds(20)) }
+        #expect((downloads.state(series, chapter) == .saved) == !toTheEnd)
+    }
+}

@@ -2,17 +2,28 @@ import EggikuSourceAPI
 import SwiftUI
 
 /// Two halves: what you're reading, then everything else. The crease falls between them.
+enum LibraryOrder: String, CaseIterable { case recent = "Recent", title = "Title", unread = "Most unread" }
+
 struct LibraryScreen: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.palette) private var palette
     @Environment(\.pose) private var pose
     @Environment(\.actions) private var actions
+    @Environment(DownloadStore.self) private var downloads
     @State private var category = "Favorites"
+    @AppStorage("library.order") private var order = LibraryOrder.recent
+    @AppStorage("library.unread") private var unreadOnly = false
 
     private var shown: [LibraryEntry] {
         library.entries
-            .filter { $0.categories.contains(category) && $0.id != library.hero?.id }
-            .sorted { ($0.lastReadAt ?? $0.addedAt) > ($1.lastReadAt ?? $1.addedAt) }
+            .filter { $0.categories.contains(category) && $0.id != library.hero?.id && (!unreadOnly || $0.left > 0) }
+            .sorted { a, b in
+                switch order {
+                case .title: a.series.title.localizedStandardCompare(b.series.title) == .orderedAscending
+                case .unread where a.left != b.left: a.left > b.left
+                default: (a.lastReadAt ?? a.addedAt) > (b.lastReadAt ?? b.addedAt)
+                }
+            }
     }
 
     var body: some View {
@@ -27,6 +38,8 @@ struct LibraryScreen: View {
                 }
             }
         }
+        // The last series in a category may have been moved or removed.
+        .onChange(of: library.categories) { _, all in if !all.contains(category) { category = "Favorites" } }
         .ignoresSafeArea()
     }
 
@@ -49,6 +62,7 @@ struct LibraryScreen: View {
             .accessibilityElement()
             .accessibilityLabel("Open \(entry.series.title)")
             .accessibilityAddTraits(.isButton)
+            .contextMenu { SeriesMenu(series: entry.series, library: library, downloads: downloads) }
             .zoomSource("hero", cornerRadius: 0)
             .overlay(alignment: .bottom) { heroCard(entry) }
             .overlay(alignment: .topTrailing) {
@@ -73,6 +87,7 @@ struct LibraryScreen: View {
             }
             Button { resume(entry) } label: { Text("Resume").frame(maxWidth: stacked ? .infinity : nil) }
                 .buttonStyle(SolidButtonStyle())
+                .disabled(entry.nextLabel == nil)
         }
         .padding(.vertical, 16).padding(.leading, 22).padding(.trailing, stacked ? 22 : 18)
         .glassEffect(.regular.tint(palette.panel), in: .rect(cornerRadius: 32))
@@ -109,6 +124,8 @@ struct LibraryScreen: View {
             HStack {
                 Menu {
                     Picker("Category", selection: $category) { ForEach(library.categories, id: \.self) { Text($0) } }
+                    Picker("Sort", systemImage: "arrow.up.arrow.down", selection: $order) { ForEach(LibraryOrder.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.menu)
+                    Toggle("Unread only", systemImage: "circle", isOn: $unreadOnly)
                 } label: {
                     HStack(spacing: 6) {
                         Text(category).font(.system(size: pose.kind == .folded ? 24 : 30, weight: .bold))
@@ -118,7 +135,7 @@ struct LibraryScreen: View {
                 }
                 Spacer()
                 if pose.kind == .folded {
-                    Text("\(shown.count + (library.hero == nil ? 0 : 1)) series").font(.subheadline).foregroundStyle(palette.sub)
+                    Text("\(library.entries.count { $0.categories.contains(category) }) series").font(.subheadline).foregroundStyle(palette.sub)
                 } else { settingsButton }
             }
             .padding(.horizontal, pose.side)

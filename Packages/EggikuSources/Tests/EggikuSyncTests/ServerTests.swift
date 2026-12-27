@@ -194,6 +194,19 @@ private func rawTitles(_ data: Data) throws -> [String: [String]] {
         #expect(try await client(key).fetch([chosenKey]).titles.isEmpty)
     }
 
+    @Test func markingUnreadReachesAndroid() async throws {
+        let key = "fixture-unread", android = LegacyPhone(key: "fixture-unread")
+        #expect(try await android.put(androidLibrary(read: 2)) == 200)
+        let title = try #require(try await client(key).fetch([chosenKey]).titles.first)
+        let there = try #require(title.chapters.first { $0.url == chapterURL(2) })
+        let phone = SyncMark(place: SyncPlace(page: 0, finished: false), at: Date(timeIntervalSince1970: 1_760_000_800))
+        guard case .send(let mark, let version) = SyncRules.step(phone: phone, shared: there, agreed: SyncPlace(page: 0, finished: true)) else { Issue.record("not sent"); return }
+        _ = try await client(key).push([chosenKey: (title, [SyncChange(chapterURL: there.url, mark: mark, version: version)])])
+        let after = try AndroidBackup(data: try await android.get().0)
+        let mine = try #require(after.titles.first { $0.key == chosenKey })
+        #expect(mine.chapters.filter(\.read).map(\.url) == [chapterURL(1)])
+    }
+
     @Test func anEmptyServerGivesNothing() async throws {
         let answer = try await client("fixture-empty").fetch([chosenKey])
         #expect(answer.titles.isEmpty && answer.deletedTitles.isEmpty)

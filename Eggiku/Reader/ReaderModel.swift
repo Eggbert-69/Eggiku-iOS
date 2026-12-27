@@ -30,16 +30,18 @@ final class ReaderModel {
     @ObservationIgnored private let library: LibraryStore
     @ObservationIgnored private let downloads: DownloadStore
     @ObservationIgnored private let savesNext: Bool
+    @ObservationIgnored private let deletesRead: Bool
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var renewing: (id: String, task: Task<Void, Never>)?
 
-    init(series: Series, chapter: Chapter, library: LibraryStore, downloads: DownloadStore, savesNext: Bool) {
+    init(series: Series, chapter: Chapter, library: LibraryStore, downloads: DownloadStore, savesNext: Bool, deletesRead: Bool = false) {
         self.series = series
         self.chapter = chapter
         self.library = library
         self.downloads = downloads
         self.savesNext = savesNext
+        self.deletesRead = deletesRead
     }
 
     var hasMoved: Bool { movedAt != nil }
@@ -107,8 +109,21 @@ final class ReaderModel {
         await library.sources.source(series.sourceID)?.reportImage(report)
     }
 
+    /// Saves your place. If you chose to, also deletes the download of a chapter you've just read to the end.
+    func leave() {
+        let saving = finishSaving(), chapter = chapter
+        guard deletesRead, reachedEnd else { return }
+        Task {
+            await saving?.value
+            guard library.records[series.key]?.marks[chapter.id]?.finished == true,
+                  let item = downloads.saved.first(where: { $0.series.key == series.key && $0.chapter.id == chapter.id }) else { return }
+            downloads.delete(item)
+        }
+    }
+
     func open(_ next: Chapter) {
-        finishSaving()
+        leave()
+        reachedEnd = false
         chapter = next
         pages = []
         page = 0

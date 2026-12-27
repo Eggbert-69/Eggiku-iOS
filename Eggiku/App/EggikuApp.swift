@@ -66,17 +66,25 @@ struct RootView: View {
         .environment(\.palette, settings.glass.palette)
         .preferredColorScheme(settings.glass.scheme)
         .animation(Motion.soft, value: settings.glass)
-        .onChange(of: phase) { if phase == .active, library.loaded { Task { await sync.sync() } } }
+        .onChange(of: phase) { if phase == .active, library.loaded { Task { await catchUp() } } }
         .alert("Something needs your attention", isPresented: Binding(get: { library.warning != nil }, set: { if !$0 { library.warning = nil } })) {
             Button("OK") {}
         } message: { Text(library.warning ?? "") }
         .task {
             await downloads.load()
             await library.load()
-            await sync.sync()
+            await catchUp()
             #if DEBUG
             if Demo.isOn { Demo.fill(library); if let start = Demo.tab { tab = start } }
             #endif
         }
+    }
+
+    private func catchUp() async {
+        await sync.sync()
+        #if DEBUG
+        if Demo.isOn { return }
+        #endif
+        await library.refreshIfOld()
     }
 }

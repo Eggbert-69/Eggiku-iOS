@@ -14,7 +14,12 @@ struct SeriesScreen: View {
     @Environment(\.actions) private var actions
     @Environment(\.colorScheme) private var scheme
     var series: Series
-    @State private var order = ChapterOrder.newestRead
+    @AppStorage("chapters.order") private var order = ChapterOrder.newestRead
+    @State private var namesCategory = false
+    @State private var categoryName = ""
+    @State private var unreadOnly = false
+    @State private var savedOnly = false
+    @State private var earlier: [Chapter] = []
     @State private var loading = false
     @State private var problem: String?
 
@@ -34,14 +39,20 @@ struct SeriesScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
-                    if library.contains(series.key) {
-                        Button("Remove from library", systemImage: "trash", role: .destructive) { Task { await library.remove(series.key) } }
-                    } else {
-                        Button("Add to library", systemImage: "plus") { Task { await library.add(series) } }
-                    }
+                    SeriesMenu(series: series, library: library, downloads: downloads)
+                    if library.contains(series.key) { Button("New category", systemImage: "folder.badge.plus") { namesCategory = true } }
                     if let url = series.webURL { Link(destination: url) { Label("Open website", systemImage: "safari") } }
                 }
             }
+        }
+        .alert("New category", isPresented: $namesCategory) {
+            TextField("Name", text: $categoryName)
+            Button("Cancel", role: .cancel) { categoryName = "" }
+            Button("Add") { let name = categoryName; categoryName = ""; Task { await library.setCategory(name, true, key: series.key) } }
+        }
+        .alert("Mark \(earlier.count) earlier chapters as read?", isPresented: Binding(get: { !earlier.isEmpty }, set: { if !$0 { earlier = [] } })) {
+            Button("Cancel", role: .cancel) {}
+            Button("Mark as read") { let list = earlier; Task { await library.setRead(true, list, series: series) } }
         }
         .task {
             await library.record(for: series)
@@ -88,13 +99,18 @@ struct SeriesScreen: View {
                     Text("\(read) of \(readable.count) read").font(.footnote).foregroundStyle(sub)
                     HStack(spacing: 10) {
                         Button { if let next = record.next { actions.read(series, next, "series-cover") } } label: {
-                            Text(read == 0 ? "Start" : "Resume").frame(maxWidth: .infinity)
+                            Text(record.marks.values.contains(where: \.isStarted) ? "Resume" : "Start").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(SolidButtonStyle())
                         .disabled(record.next == nil)
                         if library.contains(series.key) {
                             GlassCircle(title: "Download next 5 chapters", symbol: "arrow.down.to.line", size: 48) {
                                 downloads.download(series, library.upcoming(series.key, count: 5))
+                            }
+                            .contextMenu {
+                                ForEach([1, 10, 25], id: \.self) { count in
+                                    Button(count == 1 ? "Download next chapter" : "Download next \(count) chapters") { downloads.download(series, library.upcoming(series.key, count: count)) }
+                                }
                             }
                             .disabled(record.next == nil)
                         } else {
@@ -120,17 +136,23 @@ struct SeriesScreen: View {
         case .newestRead:
             let next = record.next
             let rest = readable.filter { $0.id != next?.id }
-            let read = rest.filter { record.marks[$0.id] != nil }
-            let unread = rest.filter { record.marks[$0.id] == nil }
+            let read = rest.filter { record.marks[$0.id]?.isStarted == true }
+            let unread = rest.filter { record.marks[$0.id]?.isStarted != true }
             return (next.map { [$0] } ?? []) + read + unread.reversed()
         }
     }
 
     private func chapterList(_ record: SeriesRecord, _ readable: [Chapter]) -> some View {
-        let list = ordered(record, readable)
+        let list = ordered(record, readable).filter { chapter in
+            (!unreadOnly || record.marks[chapter.id]?.finished != true) && (!savedOnly || downloads.state(series, chapter) == .saved)
+        }
         let nextID = record.next?.id
         return ScrollView {
             LazyVStack(spacing: 0) {
+                // The saved list stays usable, but you should know it may be out of date.
+                if let problem, !list.isEmpty {
+                    Text("Couldn't check for new chapters. \(problem)").font(.footnote).foregroundStyle(palette.sub).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
+                }
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, chapter in
                     row(chapter, record.marks[chapter.id], isNext: chapter.id == nextID)
                         .overlay(alignment: .top) { if index > 0 { RowLine() } }
@@ -146,7 +168,11 @@ struct SeriesScreen: View {
         .refreshable { await refresh() }
         .safeAreaInset(edge: .top, spacing: 4) {
             SectionTitle(title: "Chapters") {
-                Menu(order.rawValue) { Picker("Order", selection: $order) { ForEach(ChapterOrder.allCases, id: \.self) { Text($0.rawValue) } } }
+                Menu(unreadOnly || savedOnly ? "Filtered" : order.rawValue) {
+                    Picker("Order", selection: $order) { ForEach(ChapterOrder.allCases, id: \.self) { Text($0.rawValue) } }
+                    Toggle("Unread only", systemImage: "circle", isOn: $unreadOnly)
+                    Toggle("Downloaded only", systemImage: "arrow.down.circle", isOn: $savedOnly)
+                }
             }
             .padding(.horizontal, pose.side)
             .padding(.top, pose.kind == .landscape ? max(60, pose.insets.top) : 16)
@@ -154,7 +180,9 @@ struct SeriesScreen: View {
     }
 
     @ViewBuilder private var emptyList: some View {
-        if let problem {
+        if unreadOnly || savedOnly {
+            Text("No chapters match").foregroundStyle(palette.sub).padding(40)
+        } else if let problem {
             ContentUnavailableView {
                 Label("Couldn't load chapters", systemImage: "wifi.exclamationmark")
             } description: { Text(problem) } actions: { Button("Try again") { Task { await refresh() } }.buttonStyle(.glass) }
@@ -180,20 +208,36 @@ struct SeriesScreen: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Download", systemImage: "arrow.down.to.line") { downloads.download(series, [chapter]) }
-                .disabled(downloads.state(series, chapter) == .saved)
+            if mark?.finished == true {
+                Button("Mark as unread", systemImage: "circle") { Task { await library.setRead(false, [chapter], series: series) } }
+            } else {
+                Button("Mark as read", systemImage: "checkmark.circle") { Task { await library.setRead(true, [chapter], series: series) } }
+            }
+            Button("Mark earlier as read", systemImage: "text.badge.checkmark") { earlier = unreadBefore(chapter) }
+            if let item = downloads.saved.first(where: { $0.id == "\(series.sourceID)/\(chapter.id)" }) {
+                Button("Delete download", systemImage: "trash", role: .destructive) { downloads.delete(item) }
+            } else {
+                Button("Download", systemImage: "arrow.down.to.line") { downloads.download(series, [chapter]) }
+            }
         }
+    }
+
+    private func unreadBefore(_ chapter: Chapter) -> [Chapter] {
+        let record = record, list = record.readable
+        guard let index = list.firstIndex(where: { $0.id == chapter.id }) else { return [] }
+        return list[(index + 1)...].filter { record.marks[$0.id]?.finished != true }
     }
 
     private func status(_ chapter: Chapter, _ mark: ReadMark?, _ isNext: Bool) -> String {
         switch downloads.state(series, chapter) {
         case .waiting: return "Waiting"
         case .saving(let part): return "Saving \(part.formatted(.percent.precision(.fractionLength(0))))"
+        case .failed: return "Download failed"
         default: break
         }
-        if let mark, !mark.finished { return mark.pageCount > mark.page ? "Page \(mark.page + 1) of \(mark.pageCount)" : "Page \(mark.page + 1)" }
+        if let mark, mark.isStarted, !mark.finished { return mark.pageCount > mark.page ? "Page \(mark.page + 1) of \(mark.pageCount)" : "Page \(mark.page + 1)" }
         if isNext { return "Up next" }
-        if let mark { return "Read \(mark.updatedAt.formatted(.dateTime.month(.abbreviated).day()))" }
+        if let mark, mark.finished { return "Read \(mark.updatedAt.formatted(.dateTime.month(.abbreviated).day()))" }
         return chapter.publishedAt?.formatted(.dateTime.month(.abbreviated).day().year()) ?? ""
     }
 }

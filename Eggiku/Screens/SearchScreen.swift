@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SearchScreen: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(DownloadStore.self) private var downloads
     @Environment(\.palette) private var palette
     @Environment(\.pose) private var pose
     @Environment(\.actions) private var actions
@@ -80,11 +81,18 @@ struct SearchScreen: View {
                     Button { actions.open(series, zoomID) } label: {
                         VStack(alignment: .leading, spacing: 7) {
                             CoverArt(url: series.coverURL).aspectRatio(0.71, contentMode: .fit).clipShape(.rect(cornerRadius: 13))
+                                .overlay(alignment: .topTrailing) {
+                                    if library.contains(series.key) {
+                                        Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.7))
+                                            .font(.title3).padding(7).accessibilityLabel("In your library")
+                                    }
+                                }
                                 .zoomSource(zoomID, cornerRadius: 13)
                             Text(series.title).font(.footnote.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(2, reservesSpace: true)
                         }
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { SeriesMenu(series: series, library: library, downloads: downloads) { actions.read(series, $0, zoomID) } }
                 }
             }
         }
