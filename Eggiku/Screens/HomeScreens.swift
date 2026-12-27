@@ -101,20 +101,48 @@ struct SyncScreen: View {
             Button { Task { await sync.turnOn(address: address, key: key); if sync.isOn { key = "" } } } label: { WorkingLabel("Turn on", isWorking: sync.isSyncing) }
                 .disabled(sync.isSyncing || address.isEmpty || (key.isEmpty && !sync.hasKey))
             if sync.hasKey { Button("Forget API key", role: .destructive) { sync.turnOff(forgetKey: true) } }
-        } footer: { Text("Nothing syncs until you choose series.") }
+        } footer: { Text("Nothing syncs until you choose what to sync.") }
     }
 
     @ViewBuilder private var status: some View {
         Section {
             LabeledContent("Server", value: sync.address)
             LabeledContent("Last sync") { if let date = sync.lastSync { Text(date, format: .relative(presentation: .named)) } else { Text("Not yet") } }
-            Button { Task { await sync.sync(asked: true) } } label: { WorkingLabel("Sync now", isWorking: sync.isSyncing) }.disabled(sync.isSyncing || sync.chosen.isEmpty)
+            Button { Task { await sync.sync(asked: true) } } label: { WorkingLabel("Sync now", isWorking: sync.isSyncing) }.disabled(sync.isSyncing || (sync.chosen.isEmpty && !sync.syncsAll))
             Button("Turn off", role: .destructive) { sync.turnOff() }
         }
     }
 
     private var series: some View {
         Section {
+            Toggle("Sync whole library", isOn: Binding(get: { sync.syncsAll }, set: { on in Task { await sync.chooseAll(on) } }))
+                .tint(.green).disabled(sync.isSyncing || sync.candidates.isEmpty)
+            if sync.syncsAll {
+                LabeledContent("Series syncing", value: sync.chosen.count - sync.notes.count, format: .number)
+                if !sync.notes.isEmpty {
+                    NavigationLink { waiting } label: { LabeledContent("Not syncing yet", value: sync.notes.count, format: .number) }
+                }
+            } else if !sync.candidates.isEmpty {
+                NavigationLink { picker } label: { LabeledContent("Choose series", value: sync.chosen.count, format: .number) }
+            }
+            if sync.candidates.isEmpty { Text("Add a MangaDex series to your library first.").foregroundStyle(.secondary) }
+        } footer: {
+            Text("Shares what you've read in MangaDex series, and includes ones you add later. It never adds or removes series on either phone.")
+        }
+    }
+
+    private var waiting: some View {
+        List(sync.candidates.filter { sync.notes[$0.series.id] != nil }) { entry in
+            VStack(alignment: .leading) {
+                Text(entry.series.title)
+                Text(sync.notes[entry.series.id] ?? "").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Not syncing yet").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var picker: some View {
+        Form {
             ForEach(sync.candidates) { entry in
                 let id = entry.series.id
                 Toggle(isOn: Binding(get: { sync.chosen.contains(id) }, set: { on in
@@ -126,10 +154,9 @@ struct SyncScreen: View {
                 }
                 .tint(.green).disabled(checking != nil)
             }
-            if sync.candidates.isEmpty { Text("Add a MangaDex series to your library first.").foregroundStyle(.secondary) }
-        } header: { Text("Series to sync") } footer: {
-            Text("Up to \(SafeSeries.syncLimit), each confirmed with MangaDex as not adult. Sync shares what you've read. It never adds or removes series, so add a series on Android first.")
+            if let problem = sync.problem { Label(problem, systemImage: "exclamationmark.triangle") }
         }
+        .navigationTitle("Choose series").navigationBarTitleDisplayMode(.inline)
     }
 }
 

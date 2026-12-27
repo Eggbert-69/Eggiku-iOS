@@ -6,12 +6,14 @@ import Foundation
 import Observation
 
 /// Keeps reading progress in step with Eggiku for Android through your own SyncYomi server.
-/// Off until you set it up, and only for the series you choose. Series themselves are never added or removed on
+/// Off until you set it up, then for your whole library or only the series you choose. Series themselves are never added or removed on
 /// either side, because the older sync in Eggiku for Android can't tell a partial library from a deleted one.
 @Observable
 final class SyncStore {
     private nonisolated struct Saved: Codable, Sendable {
         var chosen: Set<String> = []
+        /// Everything that can sync does, including series you add later. Missing in older files.
+        var all: Bool?
         /// What both sides had after the last sync, by series and chapter.
         var agreed: [String: [String: SyncPlace]] = [:]
     }
@@ -20,6 +22,7 @@ final class SyncStore {
     private(set) var address: String
     private(set) var hasKey: Bool
     private(set) var chosen: Set<String> = []
+    private(set) var syncsAll = false
     /// Why a chosen series isn't syncing.
     private(set) var notes: [String: String] = [:]
     private(set) var lastSync: Date?
@@ -37,6 +40,10 @@ final class SyncStore {
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var nextTry = Date.distantPast
     @ObservationIgnored private var soon: Task<Void, Never>?
+    /// Series read since the last sync.
+    @ObservationIgnored private var changed: Set<String> = []
+    /// Series MangaDex wouldn't confirm. They're asked about again the next time the app is opened.
+    @ObservationIgnored private var refused: Set<String> = []
 
     init(library: LibraryStore, folder: URL, secrets: any SecretStore, defaults: UserDefaults = .standard, transport: any HTTPTransport = StrictTransport()) {
         self.library = library
@@ -57,7 +64,7 @@ final class SyncStore {
         if isLoaded { return true }
         do {
             let found = try await files.load(Saved.self, "sync.json") ?? Saved()
-            if !isLoaded { (saved, chosen, isLoaded) = (found, found.chosen, true) }
+            if !isLoaded { (saved, chosen, syncsAll, isLoaded) = (found, found.chosen, found.all == true, true) }
             return true
         } catch {
             problem = "Your sync choices couldn't be read, so sync is paused. The file has been kept."
@@ -104,6 +111,8 @@ final class SyncStore {
             // Choices made for one account say nothing about another.
             saved = Saved()
             chosen = []
+            syncsAll = false
+            refused = []
             notes = [:]
             guard await save() else { return }
         }
@@ -127,12 +136,41 @@ final class SyncStore {
     /// Series that could be synced.
     var candidates: [LibraryEntry] { library.entries.filter { SafeSeries.isSafe($0.series) } }
 
+    /// One switch for the whole library. Turning it off stops every series.
+    func chooseAll(_ on: Bool) async {
+        guard await load(), !isSyncing else { return }
+        problem = nil
+        saved.all = on
+        syncsAll = on
+        refused = []
+        if !on {
+            saved.chosen = []
+            saved.agreed = [:]
+            chosen = []
+            notes = [:]
+        }
+        guard await save(), on else { return }
+        await sync(asked: true)
+    }
+
+    /// Confirms anything that isn't syncing yet, all in one go.
+    private func includeAll() async throws {
+        let new = candidates.map(\.series.id).filter { !saved.chosen.contains($0) && !refused.contains($0) }
+        guard !new.isEmpty, let source = library.sources.source(SafeSeries.sourceID) else { return }
+        let safe = Set(try await source.series(ids: new).filter(SafeSeries.isSafe).map(\.id)).intersection(new)
+        // You may have switched it off while MangaDex was answering.
+        guard saved.all == true else { return }
+        refused.formUnion(Set(new).subtracting(safe))
+        saved.chosen.formUnion(safe)
+        chosen = saved.chosen
+        guard await save() else { throw CocoaError(.fileWriteUnknown) }
+    }
+
     /// Checks the rating again with MangaDex before a series can sync.
     func choose(_ id: String, _ on: Bool) async {
         guard await load() else { return }
         problem = nil
         if on {
-            guard saved.chosen.count < SafeSeries.syncLimit else { problem = "You can sync up to \(SafeSeries.syncLimit) series for now."; return }
             guard let source = library.sources.source(SafeSeries.sourceID) else { return }
             do {
                 guard SafeSeries.isSafe(try await source.series(id: id)) else { problem = "MangaDex doesn't confirm this series as safe, so it won't sync."; return }
@@ -151,28 +189,37 @@ final class SyncStore {
     // MARK: Syncing
 
     private func progressed(_ key: SeriesKey) {
-        guard isOn, soon == nil, key.sourceID == SafeSeries.sourceID, chosen.contains(key.seriesID) else { return }
+        guard isOn, key.sourceID == SafeSeries.sourceID, chosen.contains(key.seriesID) else { return }
+        changed.insert(key.seriesID)
+        guard soon == nil else { return }
         soon = Task {
             try? await Task.sleep(for: .seconds(20))
             soon = nil
             guard !Task.isCancelled else { return }
-            await sync()
+            await sync(only: changed)
         }
     }
 
     /// Automatic tries wait longer after each failure. Yours always go ahead.
-    func sync(asked: Bool = false) async {
+    /// `only` keeps the frequent syncs while you read down to the series you're reading.
+    func sync(asked: Bool = false, only: Set<String>? = nil) async {
         guard isOn, !isSyncing, asked || nextTry <= .now else { return }
         guard let url = ServerAddress.parse(address), let key = secrets.read("syncyomi") else { return }
         isSyncing = true
         defer { isSyncing = false }
         await library.load()
         guard await load() else { return }
-        let entries = library.entries.filter { saved.chosen.contains($0.series.id) && SafeSeries.isSafe($0.series) }
-        guard !entries.isEmpty else { return }
         problem = nil
+        if saved.all == true, only == nil {
+            // What's already confirmed still syncs if MangaDex can't be reached.
+            do { try await includeAll() } catch { if saved.chosen.isEmpty { problem = "MangaDex couldn't be reached to check your series. Try again in a minute."; return } }
+        }
+        let entries = library.entries.filter { saved.chosen.contains($0.series.id) && SafeSeries.isSafe($0.series) && only?.contains($0.series.id) != false }
+        guard !entries.isEmpty else { return }
+        let sent = Set(entries.map(\.series.id)), before = changed
         do {
             try await exchange(entries, client(url, key))
+            changed.subtract(before.intersection(sent))
             failures = 0
             nextTry = .distantPast
             lastSync = .now
@@ -231,7 +278,7 @@ final class SyncStore {
 
         // You may have changed your choices meanwhile.
         saved.agreed = agreed.filter { saved.chosen.contains($0.key) }
-        notes = waiting
+        for entry in entries { notes[entry.series.id] = waiting[entry.series.id] }
         guard await save() else { throw CocoaError(.fileWriteUnknown) }
         sending = sending.filter { item in keys.contains { $0.value == item.key && saved.chosen.contains($0.key) } }
         guard isOn, !sending.isEmpty else { return }

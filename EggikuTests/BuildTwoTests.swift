@@ -211,6 +211,39 @@ private actor FakeSync: HTTPTransport {
         #expect(await fake.pushed.last?.chapters.first?.version == 10)
     }
 
+    @Test func oneSwitchSyncsTheWholeLibrary() async throws {
+        let (store, sync, fake) = await make()
+        let ids = (0..<60).map { String(format: "%08d-2222-3333-4444-555555555555", 10_000_000 + $0) }
+        for id in ids { await store.add(series(id)) }
+        // Saved as safe here, but MangaDex now says otherwise.
+        await store.add(series(two))
+        for id in [one] + ids { await fake.hold(id, androidTitle(id, read: [1], at: day(1))) }
+        await sync.turnOn(address: "sync.example.com", key: "fixture")
+        #expect(sync.chosen.isEmpty)
+        await sync.chooseAll(true)
+        #expect(sync.problem == nil && sync.syncsAll && sync.chosen == Set([one] + ids))
+        #expect(store.records[series(ids[59]).key]?.marks[chapterID(1)]?.finished == true)
+        #expect(await fake.pushed.isEmpty)
+
+        // One added later joins by itself.
+        let later = "10000099-2222-3333-4444-555555555555"
+        await store.add(series(later))
+        await sync.sync(asked: true)
+        #expect(sync.chosen.contains(later) && sync.notes == [later: "Not in your synced Android library yet"])
+
+        // Reading one series only asks about that one: the check, a look and a send.
+        await read(store, 2, page: 5, at: day(3))
+        let asked = await fake.asked
+        await sync.sync(asked: true, only: [one])
+        #expect(await fake.asked - asked == 3)
+        #expect(await fake.pushed.map(\.url) == ["/manga/\(one)"])
+        #expect(sync.notes.count == 1)
+
+        await sync.chooseAll(false)
+        #expect(!sync.syncsAll && sync.chosen.isEmpty && sync.notes.isEmpty)
+        #expect(store.entries.count == 63)
+    }
+
     @Test func aTitleMissingThereStaysHere() async {
         let (store, sync, fake) = await make()
         await read(store, 1, page: 5, at: day(3))
