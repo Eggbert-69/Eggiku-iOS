@@ -57,12 +57,7 @@ nonisolated struct SeriesRecord: Codable, Sendable {
     var readable: [Chapter] {
         let usable = chapters.filter { $0.externalURL == nil }
         let counts = Dictionary(usable.map { ($0.groups.first ?? "", 1) }, uniquingKeysWith: +)
-        // Some series start again at chapter 1 in each volume.
-        var volumes: [String: Set<String>] = [:]
-        for chapter in usable {
-            if let number = chapter.number, let volume = chapter.volume { volumes["\(chapter.groups)|\(number)", default: []].insert(volume) }
-        }
-        let restarts = volumes.values.contains { $0.count > 1 }
+        let restarts = usable.restartsEachVolume
         var seen: [String: Int] = [:]
         var result: [Chapter] = []
         for chapter in usable {

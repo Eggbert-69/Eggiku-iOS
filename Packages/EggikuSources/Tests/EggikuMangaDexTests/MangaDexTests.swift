@@ -70,11 +70,12 @@ private func feed(_ chapters: [String], total: Int? = nil, offset: Int = 0) -> S
 
 @Test func longChapterListsAreReadToTheEnd() async throws {
     let site = FakeSite { request in
-        let second = request.url!.absoluteString.contains("offset=500")
-        return (200, feed([chapter(second ? 1 : 2, second ? "1" : "2")], total: 501, offset: second ? 500 : 0), [:])
+        let second = !request.url!.absoluteString.contains("offset=0")
+        return (200, feed([chapter(second ? 1 : 2, second ? "1" : "2")], total: 2, offset: second ? 1 : 0), [:])
     }
     let list = try await MangaDexSource(transport: site).chapters(seriesID: seriesID)
-    #expect(list.count == 2)
+    #expect(list.map(\.number) == ["2", "1"])
+    #expect(await site.requests.count == 2)
 }
 
 @Test func pagesBuildBothSizes() async throws {
@@ -99,6 +100,36 @@ private func feed(_ chapters: [String], total: Int? = nil, offset: Int = 0) -> S
 func failuresAreNamed(status: Int, error: SourceError) async {
     let source = MangaDexSource(transport: FakeSite { _ in (status, "<html>", [:]) })
     await #expect(throws: error) { try await source.series(id: seriesID) }
+}
+
+@Test func aShortLimitIsWaitedOutOnce() async throws {
+    let retry = Date.now.timeIntervalSince1970 + 1
+    let site = FakeSite { _ in
+        Date.now.timeIntervalSince1970 < retry ? (429, "", ["X-RateLimit-Retry-After": "\(retry)"]) : (200, "{\"data\":\(manga)}", [:])
+    }
+    #expect(try await MangaDexSource(transport: site).series(id: seriesID).title == "Paper Lanterns")
+    #expect(await site.requests.count == 2)
+}
+
+@Test func waitingRequestsNoticeANewLimit() async throws {
+    let pacer = RequestPacer(gap: 0.3)
+    try await pacer.wait(opening: false)
+    let waiting = Task { try await pacer.wait(opening: false) }
+    try await Task.sleep(for: .milliseconds(50))
+    await pacer.block(until: .now.addingTimeInterval(60))
+    await #expect(throws: SourceError.self) { try await waiting.value }
+}
+
+@Test func seriesWithoutARatingStayOutOfNormalSearches() async throws {
+    let unrated = manga.replacingOccurrences(of: ",\"contentRating\":\"safe\"", with: "")
+    let site = FakeSite("{\"data\":[\(unrated)],\"limit\":30,\"offset\":0,\"total\":1}")
+    #expect(try await MangaDexSource(transport: site).search(SearchQuery(text: "a"), page: 1).items.isEmpty)
+}
+
+@Test func twoChapterOnesMeanVolumesRestart() {
+    let list = [("1", "1", "A"), ("1", "2", "B"), ("3", nil, "B")].map { Chapter(id: $0.0 + ($0.1 ?? ""), seriesID: "s", number: $0.0, volume: $0.1, groups: [$0.2]) }
+    #expect(list.restartsEachVolume)
+    #expect(MangaDexSource.newestFirst(list).map(\.id) == ["3", "12", "11"])
 }
 
 @Test func strangeIDsAreNeverSent() async {

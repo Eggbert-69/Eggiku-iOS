@@ -36,12 +36,12 @@ public actor MangaDexSource: ComicSource {
         let limit = 30
         let offset = (max(1, page) - 1) * limit
         // MangaDex refuses anything past the first 10,000 results.
-        guard offset + limit <= 10_000 else { return ResultPage(items: [], hasMore: false) }
+        guard offset + limit <= 10_000, !query.ratings.isEmpty else { return ResultPage(items: [], hasMore: false) }
         var items = [("limit", "\(limit)"), ("offset", "\(offset)"), ("hasAvailableChapters", "true")] + Self.seriesIncludes + extra
         items += query.languages.map { ("availableTranslatedLanguage[]", $0) }
         items += query.ratings.map { ("contentRating[]", $0.rawValue) }
         let reply: ListReply<MangaData> = try await get("/manga", items)
-        return ResultPage(items: reply.data.map(series), hasMore: reply.offset + reply.data.count < reply.total && !reply.data.isEmpty)
+        return ResultPage(items: reply.data.map(series).filter { query.ratings.contains($0.rating) }, hasMore: reply.offset + reply.data.count < reply.total && !reply.data.isEmpty)
     }
 
     public func series(id: String) async throws -> Series {
@@ -52,7 +52,8 @@ public actor MangaDexSource: ComicSource {
     // MARK: Reading
 
     public func chapters(seriesID: String) async throws -> [Chapter] {
-        let path = "/manga/\(try checked(seriesID))/feed"
+        let seriesID = try checked(seriesID)
+        let path = "/manga/\(seriesID)/feed"
         let limit = 500
         var all: [Chapter] = []
         var seen = Set<String>()
@@ -63,7 +64,8 @@ public actor MangaDexSource: ComicSource {
             items += ContentRating.allCases.map { ("contentRating[]", $0.rawValue) }
             let reply: ListReply<ChapterData> = try await get(path, items)
             all += reply.data.compactMap { chapter($0, seriesID) }.filter { seen.insert($0.id).inserted }
-            offset += limit
+            // Replies can be shorter than asked for, so move on by what actually came.
+            offset += reply.data.count
             if reply.data.isEmpty || offset >= reply.total { break }
         }
         return Self.newestFirst(all)
@@ -113,8 +115,7 @@ public actor MangaDexSource: ComicSource {
         return uuid.uuidString.lowercased()
     }
 
-    private func get<Reply: Decodable>(_ path: String, _ items: [(String, String)], opening: Bool = false) async throws -> Reply {
-        if let date = await pacer.blocked() { throw SourceError.rateLimited(retryAt: date) }
+    private func get<Reply: Decodable>(_ path: String, _ items: [(String, String)], opening: Bool = false, retried: Bool = false) async throws -> Reply {
         try await pacer.wait(opening: opening)
         var address = URLComponents(string: "https://api.mangadex.org")!
         address.path = path
@@ -131,6 +132,9 @@ public actor MangaDexSource: ComicSource {
             let number = header.flatMap(Double.init)
             let date = number.map { $0 > 1_000_000_000 ? Date(timeIntervalSince1970: $0) : Date.now.addingTimeInterval($0) }
             await pacer.block(until: date ?? .now.addingTimeInterval(60))
+            if !retried, let date, date.timeIntervalSinceNow <= RequestPacer.shortWait {
+                return try await get(path, items, opening: opening, retried: true)
+            }
             throw SourceError.rateLimited(retryAt: date)
         case 401, 403: throw SourceError.blocked
         case 500...: throw SourceError.serverUnavailable
@@ -140,7 +144,10 @@ public actor MangaDexSource: ComicSource {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             return try decoder.decode(Reply.self, from: data)
-        } catch { throw SourceError.badResponse }
+        } catch {
+            // A web page instead of data means the site is checking or refusing us. That's never worked around.
+            throw response.mimeType == "text/html" ? SourceError.blocked : SourceError.badResponse
+        }
     }
 
     // MARK: Converting
@@ -162,8 +169,8 @@ public actor MangaDexSource: ComicSource {
             id: data.id, sourceID: id, title: title, alternateTitles: names, summary: info.description?.any,
             authors: people("author"), artists: people("artist"), tags: tags,
             status: info.status.flatMap(SeriesStatus.init) ?? .unknown,
-            // Anything unrecognised is treated as adult, so it can't slip into a normal search.
-            rating: info.contentRating.map { ContentRating(rawValue: $0) ?? .pornographic } ?? .safe,
+            // Anything missing or unrecognised is treated as adult, so it can't slip into a normal search.
+            rating: info.contentRating.flatMap(ContentRating.init) ?? .pornographic,
             layout: layout, coverURL: cover.map { URL(string: $0.absoluteString + ".512.jpg")! }, fullCoverURL: cover,
             webURL: URL(string: "https://mangadex.org/title/\(data.id)"))
     }
@@ -184,14 +191,11 @@ public actor MangaDexSource: ComicSource {
 
     static func newestFirst(_ chapters: [Chapter]) -> [Chapter] {
         func value(_ text: String?) -> Double { text.flatMap(Double.init) ?? -1 }
-        // Some series start again at chapter 1 in each volume.
-        var volumes: [String: Set<String>] = [:]
-        for chapter in chapters {
-            if let number = chapter.number, let volume = chapter.volume { volumes["\(chapter.groups)|\(number)", default: []].insert(volume) }
-        }
-        let restarts = volumes.values.contains { $0.count > 1 }
+        // The newest chapters often have no volume yet, so those count as latest.
+        func volume(_ text: String?) -> Double { text.flatMap(Double.init) ?? .infinity }
+        let restarts = chapters.restartsEachVolume
         return chapters.sorted { a, b in
-            if restarts, value(a.volume) != value(b.volume) { return value(a.volume) > value(b.volume) }
+            if restarts, volume(a.volume) != volume(b.volume) { return volume(a.volume) > volume(b.volume) }
             if value(a.number) != value(b.number) { return value(a.number) > value(b.number) }
             return (a.publishedAt ?? .distantPast) > (b.publishedAt ?? .distantPast)
         }

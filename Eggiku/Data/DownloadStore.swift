@@ -7,7 +7,8 @@ nonisolated struct DownloadedChapter: Codable, Hashable, Identifiable, Sendable 
     var series: Series
     var chapter: Chapter
     var files: [String]
-    var bytes: Int
+    var sizes: [Int]
+    var bytes: Int { sizes.reduce(0, +) }
     var savedAt: Date
     var id: String { "\(series.sourceID)/\(chapter.id)" }
 }
@@ -35,6 +36,8 @@ final class DownloadStore {
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private let session: URLSession
+    /// For automatic downloads. iOS itself keeps these off cellular, even if Wi-Fi drops partway.
+    @ObservationIgnored private let wifiSession: URLSession
 
     init(folder: URL, sources: SourceRegistry) {
         self.folder = folder
@@ -43,11 +46,16 @@ final class DownloadStore {
         setup.httpCookieStorage = nil
         setup.timeoutIntervalForRequest = 45
         session = URLSession(configuration: setup)
+        setup.allowsCellularAccess = false
+        setup.allowsExpensiveNetworkAccess = false
+        setup.allowsConstrainedNetworkAccess = false
+        wifiSession = URLSession(configuration: setup)
     }
 
     var totalBytes: Int { saved.reduce(0) { $0 + $1.bytes } }
 
     func load() async {
+        saved = await Self.readSaved(folder)
         monitor.pathUpdateHandler = { [weak self] path in
             // Personal hotspots count as expensive, so they're treated like cellular.
             let good = path.status == .satisfied && path.usesInterfaceType(.wifi) && !path.isExpensive
@@ -57,7 +65,6 @@ final class DownloadStore {
             }
         }
         monitor.start(queue: .global(qos: .utility))
-        saved = await Self.readSaved(folder)
     }
 
     func state(_ series: Series, _ chapter: Chapter) -> State {
@@ -91,8 +98,16 @@ final class DownloadStore {
 
     func delete(_ item: DownloadedChapter) {
         saved.removeAll { $0.id == item.id }
-        let place = Self.place(folder, item.series, item.chapter)
-        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: place) }
+        // Moved aside first, so downloading it again right away can't be caught by the clean-up.
+        let trash = folder.appending(path: "removed-\(UUID().uuidString)")
+        guard (try? FileManager.default.moveItem(at: Self.place(folder, item.series, item.chapter), to: trash)) != nil else { return }
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: trash) }
+    }
+
+    /// Drops a saved chapter if any of its pages are gone or damaged.
+    func check(_ series: Series, _ chapter: Chapter) async {
+        guard let item = saved.first(where: { $0.id == "\(series.sourceID)/\(chapter.id)" }) else { return }
+        if await !Self.isWhole(item, Self.place(folder, series, chapter), deep: true) { delete(item) }
     }
 
     private func start() {
@@ -101,7 +116,15 @@ final class DownloadStore {
             while let index = queue.firstIndex(where: { !$0.automatic || onWiFi }) {
                 let job = queue.remove(at: index)
                 current = (job.id, 0)
-                do { saved.append(try await save(job)) } catch { failed.insert(job.id) }
+                do { saved.append(try await save(job)) } catch SourceError.rateLimited(let date) {
+                    // Everything else would be refused too, so pause and carry on afterwards.
+                    queue.insert(job, at: 0)
+                    let pause = min(600, max(5, date?.timeIntervalSinceNow ?? 60))
+                    try? await Task.sleep(for: .seconds(pause))
+                } catch {
+                    // Lost Wi-Fi: keep it for later instead of calling it failed.
+                    if job.automatic, !onWiFi { queue.append(job) } else { failed.insert(job.id) }
+                }
                 current = nil
             }
             worker = nil
@@ -113,28 +136,38 @@ final class DownloadStore {
         let place = Self.place(folder, job.series, job.chapter)
         var set = try await source.pages(chapterID: job.chapter.id)
         var files: [String] = []
-        var bytes = 0
+        var sizes: [Int] = []
+        var renewed = false
+        func renew() async throws {
+            let newer = try await source.pages(chapterID: job.chapter.id)
+            guard newer.isSameChapter(as: set.pages) else { throw SourceError.badResponse }
+            set = newer
+        }
         for index in set.pages.indices {
             // Page addresses run out after about 15 minutes.
-            if set.fetchedAt.timeIntervalSinceNow < -600 {
-                let newer = try await source.pages(chapterID: job.chapter.id)
-                guard newer.pages.count == set.pages.count else { throw SourceError.badResponse }
-                set = newer
-            }
+            if set.fetchedAt.timeIntervalSinceNow < -600 { try await renew() }
             var data: Data?
             for attempt in 0..<3 where data == nil {
+                if job.automatic, !onWiFi { throw SourceError.offline }
                 if attempt > 0 { try await Task.sleep(for: .seconds(2 * attempt)) }
-                data = try? await ImageLoader.fetch(set.pages[index].request, session) { await source.reportImage($0) }
+                do {
+                    data = try await ImageLoader.fetch(set.pages[index].request, job.automatic ? wifiSession : session) { await source.reportImage($0) }
+                } catch ImageLoader.Failure.badStatus(let status) where [403, 404, 410].contains(status) {
+                    // The address may have run out early. New ones are asked for once per chapter.
+                    if renewed { throw SourceError.notFound }
+                    renewed = true
+                    try await renew()
+                } catch is CancellationError { throw CancellationError() } catch {}
             }
             guard let data else { throw SourceError.serverUnavailable }
             let name = "\(index).img"
             try await Self.write(data, place.appending(path: name))
             files.append(name)
-            bytes += data.count
+            sizes.append(data.count)
             current = (job.id, Double(index + 1) / Double(set.pages.count))
         }
         guard !files.isEmpty else { throw SourceError.noPages }
-        let item = DownloadedChapter(series: job.series, chapter: job.chapter, files: files, bytes: bytes, savedAt: .now)
+        let item = DownloadedChapter(series: job.series, chapter: job.chapter, files: files, sizes: sizes, savedAt: .now)
         // Written last: without this file the chapter isn't counted as saved.
         try await Self.write(try JSONEncoder().encode(item), place.appending(path: "chapter.json"))
         return item
@@ -151,6 +184,21 @@ final class DownloadStore {
         try data.write(to: url, options: .atomic)
     }
 
+    @concurrent private nonisolated static func isWhole(_ item: DownloadedChapter, _ place: URL, deep: Bool) async -> Bool {
+        isWholeNow(item, place, deep: deep)
+    }
+
+    /// Every page must be there at its full size. A deep check also opens each picture.
+    private nonisolated static func isWholeNow(_ item: DownloadedChapter, _ place: URL, deep: Bool) -> Bool {
+        guard !item.files.isEmpty, item.files.count == item.sizes.count else { return false }
+        return item.files.indices.allSatisfy { index in
+            guard item.files[index] == "\(index).img" else { return false }
+            let url = place.appending(path: item.files[index])
+            guard item.sizes[index] > 0, (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == item.sizes[index] else { return false }
+            return !deep || (try? Data(contentsOf: url)).map(ImageLoader.isComplete) == true
+        }
+    }
+
     @concurrent private nonisolated static func readSaved(_ folder: URL) async -> [DownloadedChapter] {
         let files = FileManager.default
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -162,8 +210,17 @@ final class DownloadStore {
         var found: [DownloadedChapter] = []
         for series in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
             for chapter in (try? files.contentsOfDirectory(at: series, includingPropertiesForKeys: nil)) ?? [] {
-                if let data = try? Data(contentsOf: chapter.appending(path: "chapter.json")),
-                   let item = try? JSONDecoder().decode(DownloadedChapter.self, from: data) { found.append(item) }
+                let manifest = chapter.appending(path: "chapter.json")
+                let data = try? Data(contentsOf: manifest)
+                // There but not readable right now, for example while the phone is locked. Leave it alone.
+                if data == nil, files.fileExists(atPath: manifest.path(percentEncoded: false)) { continue }
+                if let data,
+                   let item = try? JSONDecoder().decode(DownloadedChapter.self, from: data), isWholeNow(item, chapter, deep: false) {
+                    found.append(item)
+                } else {
+                    // Unfinished or damaged. It can be downloaded again.
+                    try? files.removeItem(at: chapter)
+                }
             }
         }
         return found.sorted { $0.savedAt < $1.savedAt }

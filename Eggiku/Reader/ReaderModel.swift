@@ -1,6 +1,7 @@
 import EggikuSourceAPI
 import Observation
 import SwiftUI
+import UIKit
 
 @Observable
 final class ReaderModel {
@@ -23,7 +24,8 @@ final class ReaderModel {
 
     @ObservationIgnored private var place = PagePlace()
     @ObservationIgnored private var reachedEnd = false
-    @ObservationIgnored private var moved = false
+    /// When you last moved. Cleared only once that move is safely saved.
+    @ObservationIgnored private var movedAt: Date?
     @ObservationIgnored private let library: LibraryStore
     @ObservationIgnored private let downloads: DownloadStore
     @ObservationIgnored private let savesNext: Bool
@@ -62,7 +64,7 @@ final class ReaderModel {
             let mark = record.marks[chapter.id]
             place = mark.map { $0.finished ? PagePlace() : PagePlace(page: min($0.page, set.pages.count - 1), fraction: $0.offset) } ?? PagePlace()
             reachedEnd = false
-            moved = false
+            movedAt = nil
             page = place.page
             jump = Jump(id: jump.id + 1, place: place)
             pages = set.pages
@@ -81,7 +83,9 @@ final class ReaderModel {
     /// Page addresses run out, so a failed page asks for new ones. Your place doesn't change.
     func renewPages() async {
         let chapter = chapter
-        guard let set = try? await pageSet(chapter), chapter.id == self.chapter.id, set.pages.count == pages.count else { return }
+        // A saved copy that has lost pages is dropped, so the pages come from the source again.
+        await downloads.check(series, chapter)
+        guard let set = try? await pageSet(chapter), chapter.id == self.chapter.id, set.isSameChapter(as: pages) else { return }
         pages = set.pages
     }
 
@@ -90,8 +94,7 @@ final class ReaderModel {
     }
 
     func open(_ next: Chapter) {
-        let leaving = finishSaving()
-        Task { await leaving?.value }
+        finishSaving()
         chapter = next
         pages = []
         page = 0
@@ -104,14 +107,14 @@ final class ReaderModel {
         guard page != self.page, pages.indices.contains(page) else { return }
         self.page = page
         place = PagePlace(page: page)
-        moved = true
+        movedAt = .now
         jump = Jump(id: jump.id + 1, place: place)
         saveSoon()
     }
 
     func moved(to place: PagePlace, atEnd: Bool) {
         self.place = place
-        moved = true
+        movedAt = .now
         if atEnd { reachedEnd = true }
         // Changing state during a layout pass isn't allowed, so only publish real page changes.
         if page != place.page { page = place.page }
@@ -129,15 +132,29 @@ final class ReaderModel {
 
     @discardableResult
     func finishSaving() -> Task<Void, Never>? {
-        guard moved, !pages.isEmpty else { return nil }
-        moved = false
-        let mark = ReadMark(page: place.page, offset: place.fraction, pageCount: pages.count, finished: reachedEnd)
+        guard let movedAt, !pages.isEmpty else { return nil }
+        let mark = ReadMark(page: place.page, offset: place.fraction, pageCount: pages.count, finished: reachedEnd, updatedAt: movedAt)
         let chapter = chapter
+        // Asks iOS for a moment to finish if you're leaving the app.
+        let time = UIApplication.shared.beginBackgroundTask()
         return Task {
-            await library.mark(mark, chapter: chapter, series: series)
+            defer { UIApplication.shared.endBackgroundTask(time) }
+            guard await library.mark(mark, chapter: chapter, series: series) else { return }
+            if self.chapter.id == chapter.id, self.movedAt == movedAt { self.movedAt = nil }
             if savesNext, library.contains(series.key) {
                 downloads.download(series, library.upcoming(series.key, count: 4), automatic: true)
             }
+        }
+    }
+}
+
+extension PageSet {
+    /// New addresses must be for the same pages, or your place would point at the wrong one.
+    nonisolated func isSameChapter(as old: [PageImage]) -> Bool {
+        guard pages.count == old.count else { return false }
+        return zip(pages, old).allSatisfy { new, old in
+            guard let a = new.request.url, let b = old.request.url, a.scheme == b.scheme, !a.isFileURL else { return true }
+            return a.lastPathComponent == b.lastPathComponent
         }
     }
 }

@@ -1,28 +1,7 @@
+import EggikuFiles
 import EggikuSourceAPI
 import Foundation
 import Observation
-
-/// Reads and writes library files away from the main thread.
-actor LibraryFiles {
-    private let folder: URL
-
-    init(folder: URL) { self.folder = folder }
-
-    private func url(_ name: String) -> URL { folder.appending(path: name) }
-
-    func load<Value: Decodable & Sendable>(_ type: Value.Type, _ name: String) -> Value? {
-        guard let data = try? Data(contentsOf: url(name)) else { return nil }
-        return try? JSONDecoder().decode(type, from: data)
-    }
-
-    func save<Value: Encodable & Sendable>(_ value: Value, _ name: String) throws {
-        let target = url(name)
-        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(value).write(to: target, options: .atomic)
-    }
-
-    func remove(_ name: String) { try? FileManager.default.removeItem(at: url(name)) }
-}
 
 @Observable
 final class LibraryStore {
@@ -32,20 +11,36 @@ final class LibraryStore {
     private(set) var loaded = false
     var problem: String?
 
-    @ObservationIgnored private let files: LibraryFiles
+    @ObservationIgnored private let files: SafeFiles
+    @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var refreshing: [SeriesKey: Task<Void, any Error>] = [:]
     @ObservationIgnored let sources: SourceRegistry
 
     init(folder: URL, sources: SourceRegistry) {
-        files = LibraryFiles(folder: folder)
+        files = SafeFiles(folder: folder)
         self.sources = sources
     }
 
     func load() async {
         guard !loaded else { return }
-        entries = await files.load([LibraryEntry].self, "library.json") ?? []
-        news = await files.load([NewChapter].self, "new.json") ?? []
-        if let hero { _ = await record(for: hero.series) }
-        loaded = true
+        if let loading { return await loading.value }
+        let task = Task {
+            entries = await open([LibraryEntry].self, "library.json") ?? []
+            news = await open([NewChapter].self, "new.json") ?? []
+            if let hero { _ = await record(for: hero.series) }
+            loaded = true
+        }
+        loading = task
+        await task.value
+    }
+
+    /// A file that can't be read is left exactly as it is, and nothing is saved over it.
+    private func open<Value: Decodable & Sendable>(_ type: Value.Type, _ name: String) async -> Value? {
+        do { return try await files.load(type, name) } catch {
+            problem = "Some saved data couldn't be read. It has been kept as it was."
+            return nil
+        }
     }
 
     /// The series read most recently, shown large at the top.
@@ -64,7 +59,7 @@ final class LibraryStore {
     @discardableResult
     func record(for series: Series) async -> SeriesRecord {
         if let record = records[series.key] { return record }
-        let record = await files.load(SeriesRecord.self, "series/\(series.key.fileName).json") ?? SeriesRecord()
+        let record = await open(SeriesRecord.self, "series/\(series.key.fileName).json") ?? SeriesRecord()
         // Another call may have filled this in while the file was loading.
         if let newer = records[series.key] { return newer }
         records[series.key] = record
@@ -72,6 +67,7 @@ final class LibraryStore {
     }
 
     func add(_ series: Series) async {
+        await load()
         guard !contains(series.key) else { return }
         entries.append(LibraryEntry(series: series))
         await record(for: series)
@@ -89,12 +85,23 @@ final class LibraryStore {
     }
 
     func remove(_ key: SeriesKey) async {
+        await load()
         entries.removeAll { $0.id == key }
         await saveIndex()
     }
 
     /// Fetches the chapter list. New chapters are only announced after the first fetch.
     func refresh(_ series: Series) async throws {
+        // Two refreshes of one series share a request, so an older answer can't replace a newer one.
+        if let running = refreshing[series.key] { return try await running.value }
+        let task = Task { try await fetchChapters(series) }
+        refreshing[series.key] = task
+        defer { refreshing[series.key] = nil }
+        try await task.value
+    }
+
+    private func fetchChapters(_ series: Series) async throws {
+        await load()
         guard let source = sources.source(series.sourceID) else { throw SourceError.notFound }
         let before = await record(for: series)
         let chapters = try await source.chapters(seriesID: series.id)
@@ -108,7 +115,8 @@ final class LibraryStore {
         }
         records[series.key] = record
         if !firstFetch, contains(series.key) {
-            let fresh = record.readable.filter { !known.contains($0.id) }
+            let listed = Set(news.map(\.id))
+            let fresh = record.readable.filter { !known.contains($0.id) && !listed.contains("\(series.sourceID)/\($0.id)") }
             news.insert(contentsOf: fresh.map { NewChapter(series: series, chapter: $0, foundAt: now) }, at: 0)
             news = Array(news.prefix(300))
         }
@@ -127,18 +135,22 @@ final class LibraryStore {
         if failures > 0 { problem = failures == 1 ? "1 series couldn't be checked" : "\(failures) series couldn't be checked" }
     }
 
-    func mark(_ mark: ReadMark, chapter: Chapter, series: Series) async {
+    /// Returns false if it couldn't be saved, so the reader can try again.
+    func mark(_ mark: ReadMark, chapter: Chapter, series: Series) async -> Bool {
+        await load()
         var record = await record(for: series)
         var mark = mark
+        // Marks carry the time you were on the page, so a late save can't undo a newer one.
+        if let old = record.marks[chapter.id], old.updatedAt > mark.updatedAt { return true }
         // Reopening a finished chapter doesn't make it unread.
         if record.marks[chapter.id]?.finished == true { mark.finished = true }
-        mark.updatedAt = .now
         record.marks[chapter.id] = mark
         records[series.key] = record
         if let index = entries.firstIndex(where: { $0.id == series.key }) { entries[index].lastReadAt = .now }
         recount(series.key)
-        await saveRecord(series.key)
+        let saved = await saveRecord(series.key)
         await saveIndex()
+        return saved
     }
 
     private func recount(_ key: SeriesKey) {
@@ -151,14 +163,24 @@ final class LibraryStore {
 
     private func saveIndex() async {
         do {
-            try await files.save(entries, "library.json")
-            try await files.save(news, "new.json")
+            revision += 1
+            let (entries, news, revision) = (entries, news, revision)
+            try await files.save(entries, "library.json", revision: revision)
+            try await files.save(news, "new.json", revision: revision)
         } catch { problem = "Your library couldn't be saved" }
     }
 
-    private func saveRecord(_ key: SeriesKey) async {
-        guard let record = records[key] else { return }
-        do { try await files.save(record, "series/\(key.fileName).json") } catch { problem = "Your progress couldn't be saved" }
+    @discardableResult
+    private func saveRecord(_ key: SeriesKey) async -> Bool {
+        guard let record = records[key] else { return true }
+        revision += 1
+        do {
+            try await files.save(record, "series/\(key.fileName).json", revision: revision)
+            return true
+        } catch {
+            problem = "Your progress couldn't be saved"
+            return false
+        }
     }
 }
 

@@ -44,6 +44,12 @@ actor ImageLoader {
 
     func clearMemory() { memory.removeAllObjects() }
 
+    /// True for a whole picture, not one cut off partway.
+    nonisolated static func isComplete(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else { return false }
+        return CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
+    }
+
     nonisolated static func fetch(_ request: URLRequest, _ session: URLSession, report: (@Sendable (ImageReport) async -> Void)? = nil) async throws -> Data {
         guard let url = request.url else { throw URLError(.badURL) }
         #if DEBUG
@@ -65,7 +71,7 @@ actor ImageLoader {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 200
         // An error page can arrive looking like a success, so check that it's a picture.
-        let isPicture = CGImageSourceCreateWithData(data as CFData, nil).map { CGImageSourceGetCount($0) > 0 } ?? false
+        let isPicture = isComplete(data)
         send(status == 200 && isPicture, data.count, response)
         guard status == 200 else { throw Failure.badStatus(status) }
         guard isPicture else { throw Failure.notAnImage }
