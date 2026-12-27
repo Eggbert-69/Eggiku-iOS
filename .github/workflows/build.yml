@@ -36,3 +36,13 @@ jobs:
         run: bash scripts/ci-publish.sh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Checks the release build for a real iPhone. The app itself is never uploaded here.
+  device:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/ci-device-build.sh
