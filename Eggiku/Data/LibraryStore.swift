@@ -149,6 +149,23 @@ final class LibraryStore {
         await refreshLibrary()
     }
 
+    /// Checks as many series as iOS leaves time for, starting with those checked longest ago.
+    func checkInBackground(_ defaults: UserDefaults = .standard, seconds: Double = 18) async -> [NewChapter] {
+        await load()
+        let end = Date.now.addingTimeInterval(seconds)
+        let before = Set(news.map(\.id))
+        var checked = defaults.dictionary(forKey: "library.checkedEach") as? [String: Date] ?? [:]
+        let order = entries.sorted { checked[$0.id.fileName] ?? .distantPast < checked[$1.id.fileName] ?? .distantPast }
+        for entry in order {
+            if Task.isCancelled || Date.now > end { break }
+            do { try await refresh(entry.series) } catch SourceError.offline { break } catch is CancellationError { break } catch {}
+            // One that keeps failing waits its turn too, so it can't hold up the rest.
+            checked[entry.id.fileName] = .now
+        }
+        defaults.set(checked.filter { name, _ in entries.contains { $0.id.fileName == name } }, forKey: "library.checkedEach")
+        return news.filter { !before.contains($0.id) }
+    }
+
     /// Returns false if it couldn't be saved, so the reader can try again.
     func mark(_ mark: ReadMark, chapter: Chapter, series: Series) async -> Bool {
         await load()
@@ -212,6 +229,51 @@ final class LibraryStore {
         }
         recount(series.key)
         let saved = await saveRecord(series.key)
+        return await saveIndex() && saved
+    }
+
+    /// Everything needed to rebuild the library. Stops if any of it can't be read, rather than leaving something out.
+    func makeBackup() async throws -> LibraryBackup {
+        await load()
+        do {
+            _ = try await files.load([LibraryEntry].self, "library.json")
+            _ = try await files.load([NewChapter].self, "new.json")
+            var items: [LibraryBackup.Item] = []
+            for entry in entries {
+                let saved = try await files.load(SeriesRecord.self, "series/\(entry.id.fileName).json")
+                items.append(LibraryBackup.Item(entry: entry, record: records[entry.id] ?? saved ?? SeriesRecord()))
+            }
+            return LibraryBackup(items: items, news: news)
+        } catch { throw LibraryBackup.Failure.damagedLibrary }
+    }
+
+    /// Adds a backup of this app to what's here. Newer progress wins, finished stays finished, and nothing is removed.
+    func restore(_ backup: LibraryBackup) async -> Bool {
+        await load()
+        var saved = true
+        for item in backup.items {
+            let key = item.entry.id
+            var record = await record(for: item.entry.series)
+            if record.chapters.isEmpty { record.chapters = item.record.chapters }
+            record.foundAt.merge(item.record.foundAt) { here, _ in here }
+            for (id, mark) in item.record.marks {
+                if let old = record.marks[id], old.finished || old.updatedAt >= mark.updatedAt { continue }
+                record.marks[id] = mark
+            }
+            records[key] = record
+            if let index = entries.firstIndex(where: { $0.id == key }) {
+                for name in item.entry.categories where !entries[index].categories.contains(name) { entries[index].categories.append(name) }
+                if let last = item.entry.lastReadAt { entries[index].lastReadAt = max(entries[index].lastReadAt ?? .distantPast, last) }
+            } else {
+                var entry = item.entry
+                if entry.categories.isEmpty { entry.categories = ["Favorites"] }
+                entries.append(entry)
+            }
+            recount(key)
+            saved = await saveRecord(key) && saved
+        }
+        let listed = Set(news.map(\.id))
+        news = Array((news + backup.news.filter { !listed.contains($0.id) }).sorted { $0.foundAt > $1.foundAt }.prefix(300))
         return await saveIndex() && saved
     }
 

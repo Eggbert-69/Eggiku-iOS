@@ -11,6 +11,8 @@ final class PageLayout: UICollectionViewLayout {
     enum Style { case strip, pages(rightToLeft: Bool) }
     var style = Style.strip
     var margin: CGFloat = 0
+    /// How much larger than the screen the strip is drawn. Pages zoom by themselves instead.
+    var zoom: CGFloat = 1
     /// Height divided by width for each page. A guess until the image arrives.
     private(set) var ratios: [CGFloat] = []
     private(set) var frames: [CGRect] = []
@@ -23,15 +25,16 @@ final class PageLayout: UICollectionViewLayout {
     func makeFrames(for size: CGSize) -> ([CGRect], CGSize) {
         switch style {
         case .strip:
-            let inset = min(margin, size.width * 0.3)
-            let width = max(1, size.width - inset * 2)
+            let width = max(1, size.width - min(margin, size.width * 0.3) * 2) * zoom
+            // Margins are used up first, then the strip grows past the sides.
+            let inset = max(0, (size.width - width) / 2)
             var y: CGFloat = 0
             let frames = ratios.map { ratio in
                 let frame = CGRect(x: inset, y: y, width: width, height: (width * ratio).rounded())
                 y = frame.maxY
                 return frame
             }
-            return (frames, CGSize(width: size.width, height: max(y, size.height)))
+            return (frames, CGSize(width: max(size.width, width), height: max(y, size.height)))
         case .pages(let rightToLeft):
             let count = ratios.count
             let frames = ratios.indices.map { CGRect(x: CGFloat(rightToLeft ? count - 1 - $0 : $0) * size.width, y: 0, width: size.width, height: size.height).insetBy(dx: min(margin, size.width * 0.3), dy: 0) }

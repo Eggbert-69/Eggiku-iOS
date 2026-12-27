@@ -46,13 +46,13 @@ enum Demo {
 
     /// Plays the main transitions, with a still moment between each, so they can be recorded.
     private static var toured = false
-    private static func tour(path: Binding<[SeriesRoute]>, reader: Binding<ReaderRoute?>, settings: Binding<Bool>) async {
+    private static func tour(path: Binding<[Route]>, reader: Binding<ReaderRoute?>, settings: Binding<Bool>) async {
         guard !toured else { return }
         toured = true
         let series = DemoSource.series(0)
         let chapter = DemoSource.chapters(0).first { $0.number == "393" }!
         let steps: [() -> Void] = [
-            { path.wrappedValue = [SeriesRoute(series: series, zoomID: "hero")] },
+            { path.wrappedValue = [.series(SeriesRoute(series: series, zoomID: "hero"))] },
             { reader.wrappedValue = ReaderRoute(series: series, chapter: chapter, zoomID: "series-cover") },
             { reader.wrappedValue = nil },
             { path.wrappedValue = [] },
@@ -72,12 +72,13 @@ enum Demo {
         }
     }
 
-    static func follow(path: Binding<[SeriesRoute]>, reader: Binding<ReaderRoute?>, settings: Binding<Bool>) async {
+    static func follow(path: Binding<[Route]>, reader: Binding<ReaderRoute?>, settings: Binding<Bool>) async {
         if screen == "tour" { return await tour(path: path, reader: reader, settings: settings) }
-        guard let screen, ["series", "reader", "options", "settings"].contains(screen) || screen.hasPrefix("settings-") else { return }
+        guard let screen, ["series", "about", "browse", "reader", "end", "options", "settings"].contains(screen) || screen.hasPrefix("settings-") else { return }
         try? await Task.sleep(for: .seconds(1.5))
         switch screen {
-        case "series": path.wrappedValue = [SeriesRoute(series: DemoSource.series(0), zoomID: "hero")]
+        case "series", "about": path.wrappedValue = [.series(SeriesRoute(series: DemoSource.series(0), zoomID: "hero"))]
+        case "browse": path.wrappedValue = [.source("demo")]
         case _ where screen.hasPrefix("settings"): settings.wrappedValue = true
         default:
             let chapter = DemoSource.chapters(0).first { $0.number == "393" }!

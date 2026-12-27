@@ -22,6 +22,7 @@ struct SeriesScreen: View {
     @State private var earlier: [Chapter] = []
     @State private var loading = false
     @State private var problem: String?
+    @State private var showsAbout = false
 
     private var record: SeriesRecord { library.records[series.key] ?? SeriesRecord() }
 
@@ -45,6 +46,10 @@ struct SeriesScreen: View {
                 }
             }
         }
+        .sheet(isPresented: $showsAbout) { AboutScreen(series: series).modifier(Themed()) }
+        #if DEBUG
+        .task { if Demo.screen == "about" { try? await Task.sleep(for: .seconds(1)); showsAbout = true } }
+        #endif
         .alert("New category", isPresented: $namesCategory) {
             TextField("Name", text: $categoryName)
             Button("Cancel", role: .cancel) { categoryName = "" }
@@ -96,7 +101,16 @@ struct SeriesScreen: View {
                         Text(details).font(.subheadline).foregroundStyle(sub).lineLimit(2)
                     }
                     ProgressLine(value: readable.isEmpty ? 0 : Double(read) / Double(readable.count))
-                    Text("\(read) of \(readable.count) read").font(.footnote).foregroundStyle(sub)
+                    HStack {
+                        Text("\(read) of \(readable.count) read").font(.footnote).foregroundStyle(sub)
+                        Spacer(minLength: 8)
+                        Button { showsAbout = true } label: {
+                            Text("About").font(.footnote.weight(.semibold)).foregroundStyle(palette.ink)
+                                // Easy to tap without taking more room.
+                                .padding(.horizontal, 12).padding(.vertical, 14).contentShape(.rect).padding(.horizontal, -12).padding(.vertical, -14)
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("About this series")
+                    }
                     HStack(spacing: 10) {
                         Button { if let next = record.next { actions.read(series, next, "series-cover") } } label: {
                             Text(record.marks.values.contains(where: \.isStarted) ? "Resume" : "Start").frame(maxWidth: .infinity)

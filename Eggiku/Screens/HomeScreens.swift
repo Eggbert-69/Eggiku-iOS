@@ -68,13 +68,6 @@ struct HomeServerScreen: View {
     }
 }
 
-private struct WorkingLabel: View {
-    var title: LocalizedStringKey
-    var isWorking: Bool
-    init(_ title: LocalizedStringKey, isWorking: Bool) { (self.title, self.isWorking) = (title, isWorking) }
-    var body: some View { HStack { Text(title); Spacer(); if isWorking { ProgressView() } } }
-}
-
 struct SyncScreen: View {
     @Environment(SyncStore.self) private var sync
     @Environment(\.dismiss) private var dismiss

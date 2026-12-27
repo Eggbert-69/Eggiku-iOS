@@ -53,6 +53,7 @@ private struct ReaderContent: View {
             .onAppear {
                 UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn
                 #if DEBUG
+                if Demo.screen == "end" { Task { try? await Task.sleep(for: .seconds(1.5)); model.goToEnd() } }
                 if Demo.screen == "options" { Task { try? await Task.sleep(for: .seconds(1.5)); showsOptions = true } }
                 #endif
             }

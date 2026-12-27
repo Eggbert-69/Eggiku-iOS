@@ -3,7 +3,6 @@ import SwiftUI
 
 struct SearchScreen: View {
     @Environment(LibraryStore.self) private var library
-    @Environment(DownloadStore.self) private var downloads
     @Environment(\.palette) private var palette
     @Environment(\.pose) private var pose
     @Environment(\.actions) private var actions
@@ -73,7 +72,14 @@ struct SearchScreen: View {
     private func sourceRows(_ sources: ArraySlice<any ComicSource>) -> some View {
         ForEach(Array(sources), id: \.id) { source in
             if source.id != sources.first?.id { RowLine() }
-            SettingRow(title: "\(source.name)") { Text("\(library.entries.count { $0.series.sourceID == source.id }) in library") }
+            Button { actions.browse(source.id) } label: {
+                SettingRow(title: "\(source.name)") {
+                    Text("\(library.entries.count { $0.series.sourceID == source.id }) in library")
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -84,24 +90,7 @@ struct SearchScreen: View {
             if searching { ProgressView().frame(maxWidth: .infinity).padding(.top, 80) } else { ContentUnavailableView.search(text: trimmed) }
         } else {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: columns), spacing: 18) {
-                ForEach(results, id: \.key) { series in
-                    let zoomID = "found-\(series.key.fileName)"
-                    Button { actions.open(series, zoomID) } label: {
-                        VStack(alignment: .leading, spacing: 7) {
-                            CoverArt(url: series.coverURL).aspectRatio(0.71, contentMode: .fit).clipShape(.rect(cornerRadius: 13))
-                                .overlay(alignment: .topTrailing) {
-                                    if library.contains(series.key) {
-                                        Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.7))
-                                            .font(.title3).padding(7).accessibilityLabel("In your library")
-                                    }
-                                }
-                                .zoomSource(zoomID, cornerRadius: 13)
-                            Text(series.title).font(.footnote.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(2, reservesSpace: true)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu { SeriesMenu(series: series, library: library, downloads: downloads) { actions.read(series, $0, zoomID) } }
-                }
+                ForEach(results, id: \.key) { SeriesTile(series: $0, place: "found") }
             }
         }
     }

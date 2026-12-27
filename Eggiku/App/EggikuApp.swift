@@ -9,8 +9,12 @@ struct EggikuApp: App {
     @State private var downloads: DownloadStore
     @State private var server: HomeServer
     @State private var sync: SyncStore
+    @State private var alerts: ChapterAlerts
 
     init() {
+        let alerts = ChapterAlerts()
+        alerts.listen()
+        _alerts = State(initialValue: alerts)
         #if DEBUG
         if Demo.isOn {
             _settings = State(initialValue: Demo.settings())
@@ -41,7 +45,9 @@ struct EggikuApp: App {
                 .environment(downloads)
                 .environment(server)
                 .environment(sync)
+                .environment(alerts)
         }
+        .backgroundTask(.appRefresh(ChapterAlerts.task)) { await alerts.run(library) }
     }
 }
 
@@ -52,6 +58,7 @@ struct RootView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(DownloadStore.self) private var downloads
     @Environment(SyncStore.self) private var sync
+    @Environment(ChapterAlerts.self) private var alerts
     @Environment(\.scenePhase) private var phase
     @State private var tab = AppTab.library
 
@@ -66,7 +73,11 @@ struct RootView: View {
         .environment(\.palette, settings.glass.palette)
         .preferredColorScheme(settings.glass.scheme)
         .animation(Motion.soft, value: settings.glass)
-        .onChange(of: phase) { if phase == .active, library.loaded { Task { await catchUp() } } }
+        .onChange(of: phase) {
+            if phase == .active, library.loaded { Task { await catchUp() } }
+            if phase == .background { alerts.schedule() }
+        }
+        .onChange(of: alerts.taps, initial: true) { if alerts.taps > 0 { tab = .new } }
         .alert("Something needs your attention", isPresented: Binding(get: { library.warning != nil }, set: { if !$0 { library.warning = nil } })) {
             Button("OK") {}
         } message: { Text(library.warning ?? "") }

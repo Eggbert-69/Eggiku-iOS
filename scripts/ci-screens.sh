@@ -16,7 +16,7 @@ shot() { # name, display
 open_app() { xcrun simctl launch --terminate-running-process "$ID" app.eggiku.phone "$@" > /dev/null; }
 open_app -demo library; sleep 8
 # The simulator starts folded, so these are the outer display.
-for screen in library series reader options new search settings; do
+for screen in library series about browse reader end options new search settings; do
   open_app -demo $screen; sleep 5; shot folded-$screen 1
 done
 for color in grey red purple green; do

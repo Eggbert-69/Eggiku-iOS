@@ -13,7 +13,7 @@ struct PagesView: UIViewControllerRepresentable {
     }
 }
 
-final class PagesController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
+final class PagesController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching, UIGestureRecognizerDelegate {
     private let model: ReaderModel
     let layout = PageLayout()
     private(set) lazy var collection = PageStrip(frame: .zero, collectionViewLayout: layout)
@@ -32,6 +32,13 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     /// Scrolling you asked for without a finger down, like tapping the status bar.
     var isGuided = false
     private var prefetches: [Int: Task<Void, Never>] = [:]
+    /// Shown at the end of a chapter. Tap it, or keep pulling, to go on.
+    let nextButton = UIButton(configuration: .glass())
+    private let bump = UIImpactFeedbackGenerator(style: .medium)
+    private var isPulled = false
+    static let maxZoom: CGFloat = 4
+    /// The spot on a page that stays under your fingers while pinching.
+    private var pinch: (page: Int, x: CGFloat, y: CGFloat, zoom: CGFloat)?
 
     init(model: ReaderModel) {
         self.model = model
@@ -54,7 +61,20 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         collection.register(PageCell.self, forCellWithReuseIdentifier: "page")
         view.addSubview(collection)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped))
+        double.numberOfTapsRequired = 2
+        tap.require(toFail: double)
         collection.addGestureRecognizer(tap)
+        collection.addGestureRecognizer(double)
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
+        pinch.delegate = self
+        collection.addGestureRecognizer(pinch)
+        // Zoomed in, a straight swipe stays straight.
+        collection.isDirectionalLockEnabled = true
+        nextButton.overrideUserInterfaceStyle = .dark
+        nextButton.isHidden = true
+        nextButton.addAction(UIAction { [weak self] _ in self?.openNext() }, for: .touchUpInside)
+        view.addSubview(nextButton)
     }
 
     @objc private func tapped() { model.toggleControls() }
@@ -72,6 +92,11 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
             self.mode = mode
             layout.style = mode == .scroll ? .strip : .pages(rightToLeft: model.series.layout == .rightToLeft)
             collection.isPagingEnabled = mode == .pages
+            // Lets you pull past the end even when a chapter fits on one screen.
+            collection.alwaysBounceVertical = mode == .scroll
+            collection.alwaysBounceHorizontal = mode == .pages
+            layout.zoom = 1
+            collection.visibleCells.forEach { ($0 as? PageCell)?.zooms = mode == .pages }
             changed = true
         }
         if layout.margin != margin {
@@ -85,6 +110,8 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
             prefetches = [:]
             newRatios = [:]
             known = []
+            pinch = nil
+            layout.zoom = 1
             layout.reset(count: pages.count)
             // The model knows where you are now, even if this view had to be made again.
             place = model.place
@@ -106,11 +133,128 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         layout.invalidateLayout()
         collection.layoutIfNeeded()
         let (frames, content) = layout.makeFrames(for: collection.bounds.size)
-        collection.contentOffset = layout.offset(for: kept, in: frames, viewport: collection.bounds.size, content: content)
+        collection.contentOffset = sideways(layout.offset(for: kept, in: frames, viewport: collection.bounds.size, content: content), content)
         collection.layoutIfNeeded()
         isPlacing = false
         place = kept
         laidOutSize = collection.bounds.size
+        showNext()
+    }
+
+    /// Zoomed in, keeps how far across you are.
+    private func sideways(_ offset: CGPoint, _ content: CGSize) -> CGPoint {
+        guard mode == .scroll else { return offset }
+        return CGPoint(x: min(max(0, collection.contentOffset.x), max(0, content.width - collection.bounds.width)), y: offset.y)
+    }
+
+    // MARK: Zoom
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other === collection.panGestureRecognizer }
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool { mode == .scroll && !layout.frames.isEmpty }
+
+    @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
+        let point = gesture.location(in: view)
+        switch gesture.state {
+        case .began:
+            model.hideControls()
+            collection.isScrollEnabled = false
+            pinch = spot(at: point)
+        case .changed:
+            guard let pinch, gesture.numberOfTouches > 1 else { return }
+            setZoom(pinch.zoom * gesture.scale, keeping: pinch, under: point)
+        default:
+            collection.isScrollEnabled = true
+            pinch = nil
+            // Almost all the way out counts as all the way out.
+            if layout.zoom < 1.05, let spot = spot(at: point) { setZoom(1, keeping: spot, under: point) }
+        }
+    }
+
+    @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
+        if mode == .pages {
+            guard let path = collection.indexPathForItem(at: gesture.location(in: collection)), let cell = collection.cellForItem(at: path) as? PageCell else { return }
+            model.hideControls()
+            return cell.toggleZoom(at: gesture.location(in: cell))
+        }
+        let point = gesture.location(in: view)
+        guard let spot = spot(at: point) else { return }
+        model.hideControls()
+        let change = { self.setZoom(self.layout.zoom > 1.01 ? 1 : 2, keeping: spot, under: point) }
+        if UIAccessibility.isReduceMotionEnabled { change() } else {
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .allowUserInteraction], animations: change)
+        }
+    }
+
+    /// Which page is at a point on screen, and where on that page.
+    func spot(at point: CGPoint) -> (page: Int, x: CGFloat, y: CGFloat, zoom: CGFloat)? {
+        let spot = CGPoint(x: collection.contentOffset.x + point.x, y: collection.contentOffset.y + point.y)
+        guard !layout.frames.isEmpty else { return nil }
+        let page = layout.frames.firstIndex { $0.maxY > spot.y } ?? layout.frames.count - 1
+        let frame = layout.frames[page]
+        return (page, (spot.x - frame.minX) / max(1, frame.width), (spot.y - frame.minY) / max(1, frame.height), layout.zoom)
+    }
+
+    func setZoom(_ zoom: CGFloat, keeping spot: (page: Int, x: CGFloat, y: CGFloat, zoom: CGFloat), under point: CGPoint) {
+        guard mode == .scroll, layout.frames.indices.contains(spot.page) else { return }
+        isPlacing = true
+        layout.zoom = min(Self.maxZoom, max(1, zoom))
+        layout.invalidateLayout()
+        let size = collection.bounds.size
+        let (frames, content) = layout.makeFrames(for: size)
+        collection.layoutIfNeeded()
+        let frame = frames[spot.page]
+        collection.contentOffset = CGPoint(
+            x: min(max(0, frame.minX + spot.x * frame.width - point.x), max(0, content.width - size.width)),
+            y: min(max(0, frame.minY + spot.y * frame.height - point.y), max(0, content.height - size.height)))
+        collection.layoutIfNeeded()
+        isPlacing = false
+        place = layout.place(at: collection.contentOffset, viewport: size)
+        model.moved(to: place, atEnd: isAtEnd)
+        showNext()
+    }
+
+    // MARK: Next chapter
+
+    /// How far past the end you've pulled.
+    private var pull: CGFloat {
+        guard mode == .pages else { return collection.contentOffset.y + collection.bounds.height - collection.contentSize.height }
+        if case .pages(rightToLeft: true) = layout.style { return -collection.contentOffset.x }
+        return collection.contentOffset.x + collection.bounds.width - collection.contentSize.width
+    }
+    private var pullNeeded: CGFloat { mode == .pages ? 60 : 90 }
+
+    private func showNext() {
+        let shows = isAtEnd
+        if shows {
+            nextButton.configuration?.title = model.newer.map { isPulled ? "Release for \($0.label)" : "Next: \($0.label)" } ?? "You're all caught up"
+            nextButton.isEnabled = model.newer != nil
+            let size = nextButton.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            let area = view.bounds
+            // Sideways it sits right of the crease, and always above the reader's own controls.
+            let middle = area.width > area.height ? area.width * 0.75 : area.midX
+            nextButton.bounds.size = CGSize(width: min(size.width, area.width - 40), height: max(48, size.height))
+            nextButton.center = CGPoint(x: middle, y: area.maxY - max(20, view.safeAreaInsets.bottom) - 48 - 14 - 24)
+        }
+        nextButton.isHidden = !shows
+    }
+
+    private func followPull() {
+        let pulled = collection.isTracking && isAtEnd && model.newer != nil && pull >= pullNeeded
+        if pulled != isPulled {
+            isPulled = pulled
+            if pulled { bump.impactOccurred() }
+            showNext()
+        } else if nextButton.isHidden == isAtEnd { showNext() }
+    }
+
+    func openNext() {
+        guard isAtEnd, let next = model.newer else { return }
+        isPulled = false
+        // Stops the bounce, so it can't move the new chapter.
+        collection.setContentOffset(collection.contentOffset, animated: false)
+        model.moved(to: place, atEnd: true)
+        nextButton.isHidden = true
+        model.open(next)
     }
 
     override func viewDidLayoutSubviews() {
@@ -171,6 +315,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         cell.show(pages[index].request, number: index + 1, width: pixelWidth, report: { [model] in await model.report($0) }, ratio: { [weak self] ratio in
             self?.gotRatio(ratio, at: index, generation: generation)
         }, retry: { [weak self] in self?.retry(index) })
+        cell.zooms = mode == .pages
         return cell
     }
 
@@ -185,7 +330,12 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         }
     }
 
+    func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        (cell as? PageCell)?.resetZoom()
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        defer { if !isPlacing { followPull() } }
         // In Pages, a page counts once the swipe has landed on it.
         guard mode == .scroll, !isPlacing, collection.bounds.size == laidOutSize, !layout.frames.isEmpty else { return }
         // After a size change iOS can adjust the position by itself. That isn't reading, so it's put back.
@@ -204,7 +354,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         let wanted = layout.offset(for: place, in: layout.frames, viewport: collection.bounds.size, content: layout.collectionViewContentSize)
         guard abs(wanted.y - collection.contentOffset.y) > 0.5 else { return }
         isPlacing = true
-        collection.contentOffset = wanted
+        collection.contentOffset = sideways(wanted, layout.collectionViewContentSize)
         isPlacing = false
     }
 
@@ -216,7 +366,10 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { landed() }
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { landed() }
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { landed() } }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if isPulled { return openNext() }
+        if !decelerate { landed() }
+    }
 
     func landed() {
         guard mode == .pages, !isPlacing, collection.bounds.size == laidOutSize, !layout.frames.isEmpty else { return }
@@ -225,6 +378,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         guard page != place.page || isAtEnd else { return }
         if page != place.page { place = PagePlace(page: page) }
         model.moved(to: place, atEnd: isAtEnd)
+        showNext()
     }
 
     /// The end counts only once the last page has really loaded.
@@ -237,6 +391,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     /// For when the last page loads after you've already reached it.
     private func checkEnd() {
         if model.hasMoved, isAtEnd { model.moved(to: place, atEnd: true) }
+        showNext()
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { model.hideControls() }
@@ -251,8 +406,10 @@ final class PageStrip: UICollectionView {
     }
 }
 
-final class PageCell: UICollectionViewCell {
+final class PageCell: UICollectionViewCell, UIScrollViewDelegate {
     private let picture = UIImageView()
+    /// Lets a single page be zoomed when pages are turned one at a time.
+    private let scroller = UIScrollView()
     private let label = UILabel()
     private let retry = UIButton(configuration: .glass())
     private var task: Task<Void, Never>?
@@ -261,8 +418,12 @@ final class PageCell: UICollectionViewCell {
         super.init(frame: frame)
         contentView.backgroundColor = UIColor(white: 0.09, alpha: 1)
         picture.contentMode = .scaleAspectFit
-        picture.frame = contentView.bounds
-        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        scroller.delegate = self
+        scroller.contentInsetAdjustmentBehavior = .never
+        scroller.showsVerticalScrollIndicator = false
+        scroller.showsHorizontalScrollIndicator = false
+        scroller.isUserInteractionEnabled = false
+        scroller.addSubview(picture)
         label.textColor = .secondaryLabel
         label.font = .preferredFont(forTextStyle: .title3)
         label.textAlignment = .center
@@ -272,7 +433,7 @@ final class PageCell: UICollectionViewCell {
         retry.translatesAutoresizingMaskIntoConstraints = false
         retry.isHidden = true
         contentView.addSubview(label)
-        contentView.addSubview(picture)
+        contentView.addSubview(scroller)
         contentView.addSubview(retry)
         NSLayoutConstraint.activate([
             retry.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
@@ -283,8 +444,38 @@ final class PageCell: UICollectionViewCell {
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    var zooms = false {
+        didSet {
+            guard zooms != oldValue else { return }
+            resetZoom()
+            scroller.maximumZoomScale = zooms ? PagesController.maxZoom : 1
+            scroller.isUserInteractionEnabled = zooms
+        }
+    }
+
+    func resetZoom() { if scroller.zoomScale != 1 { scroller.setZoomScale(1, animated: false) } }
+
+    func toggleZoom(at point: CGPoint) {
+        let animated = !UIAccessibility.isReduceMotionEnabled
+        guard scroller.zoomScale < 1.01 else { return scroller.setZoomScale(1, animated: animated) }
+        let size = CGSize(width: bounds.width / 2, height: bounds.height / 2)
+        scroller.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: animated)
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard scroller.frame != contentView.bounds else { return }
+        resetZoom()
+        scroller.frame = contentView.bounds
+        picture.frame = scroller.bounds
+        scroller.contentSize = scroller.bounds.size
+    }
+
     override func prepareForReuse() {
         super.prepareForReuse()
+        resetZoom()
         task?.cancel()
         picture.image = nil
         picture.layer.removeAllAnimations()

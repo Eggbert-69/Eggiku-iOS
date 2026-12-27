@@ -34,6 +34,8 @@ final class ReaderModel {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var renewing: (id: String, task: Task<Void, Never>)?
+    /// The next chapter's pages, fetched once you reach the end so it opens straight away.
+    @ObservationIgnored private var ready: (id: String, task: Task<PageSet, any Error>)?
 
     init(series: Series, chapter: Chapter, library: LibraryStore, downloads: DownloadStore, savesNext: Bool, deletesRead: Bool = false) {
         self.series = series
@@ -64,7 +66,12 @@ final class ReaderModel {
             older = index + 1 < list.count ? list[index + 1] : nil
         }
         do {
-            let set = try await pageSet(chapter)
+            let early = ready?.id == chapter.id ? ready?.task : nil
+            ready = nil
+            var fetched = try? await early?.value
+            // Page addresses run out, so ones fetched a while ago aren't used.
+            if let set = fetched, set.fetchedAt.timeIntervalSinceNow < -300 { fetched = nil }
+            let set = if let fetched { fetched } else { try await pageSet(chapter) }
             guard !Task.isCancelled else { return }
             guard !set.pages.isEmpty else { throw SourceError.noPages }
             let mark = record.marks[chapter.id]
@@ -146,10 +153,15 @@ final class ReaderModel {
     func moved(to place: PagePlace, atEnd: Bool) {
         self.place = place
         movedAt = .now
-        if atEnd { reachedEnd = true }
+        if atEnd { reachedEnd = true; prepareNext() }
         // Changing state during a layout pass isn't allowed, so only publish real page changes.
         if page != place.page { page = place.page }
         saveSoon()
+    }
+
+    private func prepareNext() {
+        guard let newer, ready?.id != newer.id else { return }
+        ready = (newer.id, Task { try await pageSet(newer) })
     }
 
     private func saveSoon() {
@@ -179,6 +191,15 @@ final class ReaderModel {
         }
     }
 }
+
+#if DEBUG
+extension ReaderModel {
+    func goToEnd() {
+        place = PagePlace(page: max(0, pages.count - 1), fraction: 1)
+        jump = Jump(id: jump.id + 1, place: place)
+    }
+}
+#endif
 
 extension PageSet {
     /// New addresses must be for the same pages, or your place would point at the wrong one.
