@@ -28,7 +28,7 @@ final class HomeServer {
         self.connect = connect
         address = defaults.string(forKey: "home.address") ?? ""
         username = defaults.string(forKey: "home.username") ?? ""
-        guard let url = ServerAddress.parse(address), !username.isEmpty, let password = secrets.read("home-server") else { return }
+        guard defaults.bool(forKey: "home.signedIn"), let url = ServerAddress.parse(address), !username.isEmpty, let password = secrets.read("home-server") else { return }
         sources = defaults.data(forKey: "home.sources").flatMap { try? JSONDecoder().decode([ServerSource].self, from: $0) } ?? []
         use(connect(profile(url, username), url, username, password))
     }
@@ -87,6 +87,7 @@ final class HomeServer {
             self.username = username
             defaults.set(address, forKey: "home.address")
             defaults.set(username, forKey: "home.username")
+            defaults.set(true, forKey: "home.signedIn")
             keep(found)
             use(connection)
         } catch {
@@ -96,7 +97,9 @@ final class HomeServer {
     }
 
     func signOut() async {
-        _ = secrets.save(nil, "home-server")
+        // Kept separately, so you stay signed out even if the keychain refuses to delete.
+        defaults.set(false, forKey: "home.signedIn")
+        if !secrets.save(nil, "home-server") { problem = "iPhone couldn't delete the saved password. You're signed out and it won't be used." }
         HomeAccess.shared.use(nil)
         server = nil
         isSignedIn = false

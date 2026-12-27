@@ -114,7 +114,8 @@ final class ReaderModel {
         let saving = finishSaving(), chapter = chapter
         guard deletesRead, reachedEnd else { return }
         Task {
-            await saving?.value
+            // If your place couldn't be saved, the download stays.
+            guard await saving?.value != false else { return }
             guard library.records[series.key]?.marks[chapter.id]?.finished == true,
                   let item = downloads.saved.first(where: { $0.series.key == series.key && $0.chapter.id == chapter.id }) else { return }
             downloads.delete(item)
@@ -156,12 +157,12 @@ final class ReaderModel {
         saveTask = Task {
             try? await Task.sleep(for: .seconds(2))
             saveTask = nil
-            await finishSaving()?.value
+            _ = await finishSaving()?.value
         }
     }
 
     @discardableResult
-    func finishSaving() -> Task<Void, Never>? {
+    func finishSaving() -> Task<Bool, Never>? {
         guard let movedAt, !pages.isEmpty else { return nil }
         let mark = ReadMark(page: place.page, offset: place.fraction, pageCount: pages.count, finished: reachedEnd, updatedAt: movedAt)
         let chapter = chapter
@@ -169,11 +170,12 @@ final class ReaderModel {
         let time = UIApplication.shared.beginBackgroundTask()
         return Task {
             defer { UIApplication.shared.endBackgroundTask(time) }
-            guard await library.mark(mark, chapter: chapter, series: series) else { return }
+            guard await library.mark(mark, chapter: chapter, series: series) else { return false }
             if self.chapter.id == chapter.id, self.movedAt == movedAt { self.movedAt = nil }
             if savesNext, library.contains(series.key) {
                 downloads.download(series, library.upcoming(series.key, count: 4), automatic: true)
             }
+            return true
         }
     }
 }

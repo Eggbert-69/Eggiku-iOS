@@ -10,7 +10,7 @@ import Observation
 /// either side, because the older sync in Eggiku for Android can't tell a partial library from a deleted one.
 @Observable
 final class SyncStore {
-    private struct Saved: Codable {
+    private nonisolated struct Saved: Codable, Sendable {
         var chosen: Set<String> = []
         /// What both sides had after the last sync, by series and chapter.
         var agreed: [String: [String: SyncPlace]] = [:]
@@ -92,18 +92,22 @@ final class SyncStore {
         guard !isSyncing else { return }
         problem = nil
         guard let url = ServerAddress.parse(text) else { problem = "Enter an https address, like sync.example.com."; return }
-        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let key = key.isEmpty ? secrets.read("syncyomi") : key else { problem = "Enter your API key."; return }
+        let entered = key.trimmingCharacters(in: .whitespacesAndNewlines), kept = secrets.read("syncyomi")
+        let moved = address != url.absoluteString
+        // A saved key only ever goes to the server it was entered for.
+        guard let key = !entered.isEmpty ? entered : moved ? nil : kept else { problem = "Enter the API key for this server."; return }
         guard await load() else { return }
         isSyncing = true
         defer { isSyncing = false }
         do { try await client(url, key).check() } catch { problem = Self.explain(error); return }
-        guard secrets.save(key, "syncyomi") else { problem = "iPhone couldn't keep the key safely, so sync is still off."; return }
-        if address != url.absoluteString {
-            // What was agreed with one server says nothing about another.
-            saved.agreed = [:]
+        if moved || key != kept {
+            // Choices made for one account say nothing about another.
+            saved = Saved()
+            chosen = []
+            notes = [:]
             guard await save() else { return }
         }
+        guard secrets.save(key, "syncyomi") else { problem = "iPhone couldn't keep the key safely, so sync is still off."; return }
         address = url.absoluteString
         hasKey = true
         isOn = true
@@ -215,6 +219,8 @@ final class SyncStore {
                     changes.append(SyncChange(chapterURL: shared[chapterID]!.url, mark: mark, version: version))
                 }
             }
+            // You may have turned this off while the server was answering.
+            guard isOn, saved.chosen.contains(id) else { continue }
             for chapterID in await library.take(taking, over: record.marks, key: entry.id) {
                 let mark = taking[chapterID]!
                 places[chapterID] = SyncPlace(page: mark.page, finished: mark.finished)

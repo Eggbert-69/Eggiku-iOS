@@ -48,15 +48,16 @@ struct SearchScreen: View {
         let top = max(20, pose.insets.top) + 116
         VStack(spacing: 0) {
             SectionTitle(title: "Sources")
+            // With the phone open, what doesn't fit above the crease carries on below it.
+            let all = library.sources.all
+            let space = max(0, pose.lowerStart + 4 - top - 33)
+            let fits = pose.kind == .unfolded ? max(1, Int((space - 20) / 55)) : all.count
             Group26 {
-                ForEach(Array(library.sources.all.enumerated()), id: \.element.id) { index, source in
-                    if index > 0 { RowLine() }
-                    SettingRow(title: "\(source.name)") {
-                        Text("\(library.entries.count { $0.series.sourceID == source.id }) in library")
-                    }
-                }
+                sourceRows(all.prefix(fits))
                 if library.sources.all.isEmpty { SettingRow(title: "No sources yet") { EmptyView() } }
             }
+            .frame(minHeight: all.count > fits ? space : nil, alignment: .top)
+            if all.count > fits { Group26 { sourceRows(all.dropFirst(fits)) } }
         }
         .frame(minHeight: pose.kind == .unfolded ? max(0, pose.lowerStart + 4 - top) : nil, alignment: .top)
         if library.entries.count > 6 {
@@ -66,6 +67,13 @@ struct SearchScreen: View {
                     ForEach(library.entries.dropFirst(6).prefix(columns)) { CoverTile(entry: $0, place: "more") }
                 }
             }
+        }
+    }
+
+    private func sourceRows(_ sources: ArraySlice<any ComicSource>) -> some View {
+        ForEach(Array(sources), id: \.id) { source in
+            if source.id != sources.first?.id { RowLine() }
+            SettingRow(title: "\(source.name)") { Text("\(library.entries.count { $0.series.sourceID == source.id }) in library") }
         }
     }
 

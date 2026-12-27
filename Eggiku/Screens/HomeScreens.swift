@@ -64,7 +64,7 @@ struct HomeServerScreen: View {
         Section {
             Button { Task { await server.reload() } } label: { WorkingLabel("Check for new sources", isWorking: server.isWorking) }.disabled(server.isWorking)
             Button("Sign out", role: .destructive) { Task { await server.signOut() } }
-        } footer: { Text("Signing out keeps your library, progress and downloads.") }
+        } footer: { Text("Signing out keeps your library and progress. Downloads from this server open again when you sign back in.") }
     }
 }
 

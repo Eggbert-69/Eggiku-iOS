@@ -1,4 +1,5 @@
 import EggikuSourceAPI
+import EggikuSuwayomi
 import Foundation
 import Network
 import Observation
@@ -79,6 +80,9 @@ final class DownloadStore {
     }
 
     func pages(_ series: Series, _ chapter: Chapter) -> PageSet? {
+        // Pages from a home server open only for the account they came from.
+        if series.sourceID.hasPrefix(SuwayomiSource.prefix), sources.source(series.sourceID) == nil,
+           HomeAccess.shared.connection(series.sourceID.split(separator: ".").dropFirst().first.map(String.init)) == nil { return nil }
         guard let item = saved.first(where: { $0.id == "\(series.sourceID)/\(chapter.id)" }) else { return nil }
         let place = Self.place(folder, series, chapter)
         let pages = item.files.enumerated().map { PageImage(index: $0.offset, request: URLRequest(url: place.appending(path: $0.element))) }

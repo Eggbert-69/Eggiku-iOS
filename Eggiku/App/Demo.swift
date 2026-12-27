@@ -74,11 +74,11 @@ enum Demo {
 
     static func follow(path: Binding<[SeriesRoute]>, reader: Binding<ReaderRoute?>, settings: Binding<Bool>) async {
         if screen == "tour" { return await tour(path: path, reader: reader, settings: settings) }
-        guard let screen, ["series", "reader", "options", "settings"].contains(screen) else { return }
+        guard let screen, ["series", "reader", "options", "settings"].contains(screen) || screen.hasPrefix("settings-") else { return }
         try? await Task.sleep(for: .seconds(1.5))
         switch screen {
         case "series": path.wrappedValue = [SeriesRoute(series: DemoSource.series(0), zoomID: "hero")]
-        case "settings": settings.wrappedValue = true
+        case _ where screen.hasPrefix("settings"): settings.wrappedValue = true
         default:
             let chapter = DemoSource.chapters(0).first { $0.number == "393" }!
             reader.wrappedValue = ReaderRoute(series: DemoSource.series(0), chapter: chapter, zoomID: "hero")

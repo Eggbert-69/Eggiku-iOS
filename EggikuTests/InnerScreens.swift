@@ -12,6 +12,13 @@ import UIKit
     @Test(arguments: ["library", "series", "reader", "options", "new", "search", "settings"])
     func open(screen: String) async throws { try await draw(screen, size: Self.portrait, name: "inner-\(screen)") }
 
+    /// Every line in Settings that opens something.
+    @Test(arguments: ["server", "sync", "restore", "downloads"])
+    func sheets(sheet: String) async throws {
+        try await draw("settings-\(sheet)", size: Self.portrait, name: "inner-settings-\(sheet)")
+        try await draw("settings-\(sheet)", size: CGSize(width: 466, height: 678), name: "folded-settings-\(sheet)")
+    }
+
     @Test(arguments: ["library", "series", "reader"])
     func sideways(screen: String) async throws {
         try await draw(screen, size: CGSize(width: Self.portrait.height, height: Self.portrait.width), name: "wide-\(screen)")
@@ -41,7 +48,7 @@ import UIKit
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        try await Task.sleep(for: .seconds(screen == "options" ? 5 : 3.5))
+        try await Task.sleep(for: .seconds(screen == "options" || screen.hasPrefix("settings-") ? 5 : 3.5))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in

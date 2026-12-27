@@ -15,7 +15,7 @@ echo "app tests exit $code" >> build/out/app-tests.txt
 TEST_RUNNER_EGGIKU_SHOTS="$PWD/build/out" xcodebuild -scheme Eggiku -configuration Debug -destination "id=$ID" -derivedDataPath build/dd \
   -clonedSourcePackagesDirPath build/spm CODE_SIGNING_ALLOWED=NO -only-testing:EggikuTests/InnerScreens -only-testing:EggikuTests/LiveTests test-without-building > build/inner.log 2>&1
 grep -E '✔|✘|error:|LIVE' build/inner.log | tail -40 >> build/out/app-tests.txt
-for f in build/out/inner-*.png build/out/wide-*.png; do
+for f in build/out/inner-*.png build/out/wide-*.png build/out/folded-settings-*.png; do
   [ -f "$f" ] && sips -s format jpeg -s formatOptions 70 -Z 1100 "$f" --out "${f%.png}.jpg" > /dev/null && rm "$f"
 done
 exit $code

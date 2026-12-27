@@ -90,7 +90,7 @@ nonisolated struct SeriesRecord: Codable, Sendable {
         guard let recent = latest(byHand: false) ?? latest(byHand: true) else { return list.last }
         if marks[list[recent].id]?.finished != true { return list[recent] }
         guard recent > 0 else { return list[0] }
-        return list[..<recent].last { marks[$0.id]?.finished != true } ?? list[recent - 1]
+        return list[..<recent].last { marks[$0.id]?.finished != true } ?? list[..<recent].last { marks[$0.id]?.byHand != true } ?? list[0]
     }
 }
 

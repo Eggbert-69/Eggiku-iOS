@@ -53,6 +53,13 @@ struct SettingsScreen: View {
             .padding(.horizontal, pose.side).padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
+        #if DEBUG
+        .task {
+            guard let screen = Demo.screen, screen.hasPrefix("settings-") else { return }
+            try? await Task.sleep(for: .seconds(1))
+            sheet = Sheet(rawValue: String(screen.dropFirst(9)))
+        }
+        #endif
         .sheet(item: $sheet) { sheet in
             Group {
                 switch sheet {

@@ -219,6 +219,23 @@ private actor FakeSync: HTTPTransport {
         #expect(await fake.pushed.count == 1)
     }
 
+    @Test func aNewServerNeedsItsOwnKeyAndChoices() async {
+        let (_, sync, fake) = await make()
+        await sync.turnOn(address: "sync.example.com", key: "fixture")
+        await sync.choose(one, true)
+        sync.turnOff()
+        let asked = await fake.asked
+        await sync.turnOn(address: "other.example.com", key: "")
+        #expect(!sync.isOn && sync.problem != nil)
+        #expect(await fake.asked == asked)
+        // The same server remembers both.
+        await sync.turnOn(address: "sync.example.com", key: "")
+        #expect(sync.isOn && sync.chosen == [one])
+        sync.turnOff()
+        await sync.turnOn(address: "other.example.com", key: "second")
+        #expect(sync.isOn && sync.chosen.isEmpty)
+    }
+
     @Test func damagedChoicesPauseSync() async throws {
         let folder = temporary()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -387,6 +404,8 @@ private nonisolated final class Counter: @unchecked Sendable {
         // A chapter you're in the middle of still comes first.
         record.marks["c2"] = ReadMark(page: 4, pageCount: 12, updatedAt: day(4))
         #expect(record.next?.id == "c2")
+        // With everything newer marked read, the newest opens rather than one you marked by hand.
+        #expect(SeriesRecord(chapters: list, marks: ["c4": done(1), "c5": done(2, byHand: true), "c6": done(2, byHand: true)]).next?.id == "c6")
         #expect(SeriesRecord(chapters: list, marks: ["c1": done(1, byHand: true), "c2": done(2, byHand: true)]).next?.id == "c3")
         #expect(SeriesRecord(chapters: list).next?.id == "c1")
     }
