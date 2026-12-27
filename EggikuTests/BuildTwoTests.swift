@@ -20,11 +20,13 @@ private func series(_ id: String, _ rating: ContentRating = .safe, source: Strin
 /// Stands in for MangaDex. `two` is adult there, whatever a backup says.
 private nonisolated struct FakeDex: ComicSource {
     let id = "mangadex", name = "MangaDex"
+    var isOffline = false
     func search(_ query: SearchQuery, page: Int) async throws -> ResultPage<Series> { ResultPage(items: [], hasMore: false) }
     func latest(page: Int) async throws -> ResultPage<Series> { ResultPage(items: [], hasMore: false) }
     func popular(page: Int) async throws -> ResultPage<Series> { ResultPage(items: [], hasMore: false) }
     func series(id: String) async throws -> Series {
-        Series(id: id, sourceID: "mangadex", title: "Title", rating: id.hasPrefix("2") ? .erotica : .safe)
+        if isOffline { throw SourceError.offline }
+        return Series(id: id, sourceID: "mangadex", title: "Title", rating: id.hasPrefix("2") ? .erotica : .safe)
     }
     func chapters(seriesID: String) async throws -> [Chapter] {
         (1...4).reversed().map { Chapter(id: "0000000\($0)-2222-3333-4444-555555555555", seriesID: seriesID, number: "\($0)", pageCount: 12) }
@@ -77,12 +79,13 @@ private func library(_ titles: [[UInt8]]) -> Data {
 
         let restore = try await open(library([androidTitle(one, read: [1], page: [2: 3, 3: 4]), androidTitle(two, read: [1])]))
         let choices = try #require(restore.choices)
-        #expect(choices.titles.count == 2 && restore.picked.isEmpty)
+        // Everything that matched starts selected, and nothing is added until you say so.
+        #expect(choices.titles.count == 2 && restore.picked == [one, two] && store.entries.count == 1)
+        restore.pick([one, two], false)
         await restore.restorePicked(into: store)
         #expect(store.entries.count == 1)
 
-        restore.pick(one, true)
-        restore.pick(two, true)
+        restore.pick([one, two], true)
         await restore.restorePicked(into: store)
         #expect(restore.results[one] == .restored && restore.results[two] == .skipped("Not confirmed safe"))
         #expect(store.entries.map(\.series.id) == [one])
@@ -90,6 +93,30 @@ private func library(_ titles: [[UInt8]]) -> Data {
         let marks = try #require(store.records[series(one).key]?.marks)
         #expect(marks[chapterID(1)]?.finished == true && marks[chapterID(2)]?.page == 9 && marks[chapterID(3)]?.finished == true && marks[chapterID(4)] == nil)
         #expect(store.news.isEmpty)
+    }
+
+    @Test func aWholeLibraryArrivesAtOnce() async throws {
+        let folder = temporary()
+        let ids = (0..<230).map { String(format: "%08d-2222-3333-4444-555555555555", 10_000_000 + $0) }
+        let restore = try await open(library(ids.map { androidTitle($0, read: [1]) } + [androidTitle(two, read: [1])]))
+        #expect(restore.picked.count == 231)
+
+        // Losing the connection keeps your choices, so a second try carries on.
+        let offline = LibraryStore(folder: temporary(), sources: SourceRegistry(all: [FakeDex(isOffline: true)]))
+        await restore.restorePicked(into: offline)
+        #expect(offline.entries.isEmpty && restore.picked.count == 231 && restore.restoredCount == 0)
+
+        let store = LibraryStore(folder: folder, sources: SourceRegistry(all: [FakeDex()]))
+        await restore.restorePicked(into: store)
+        #expect(store.entries.count == 230 && restore.restoredCount == 230 && restore.picked.isEmpty)
+        #expect(restore.results[two] == .skipped("Not confirmed safe"))
+
+        // Chapter lists follow, and a restart picks up any that are missing.
+        let later = LibraryStore(folder: folder, sources: SourceRegistry(all: [FakeDex()]))
+        await later.load()
+        #expect(later.entries.count == 230 && later.entries.allSatisfy { $0.total == 0 })
+        await later.fetchMissing()
+        #expect(later.entries.allSatisfy { $0.total == 4 && $0.read == 1 } && later.news.isEmpty && later.awaitingChapters == 0)
     }
 
     @Test func aBadFileChangesNothing() async throws {

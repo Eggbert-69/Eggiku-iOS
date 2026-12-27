@@ -4,7 +4,7 @@ import EggikuSourceAPI
 import Foundation
 import Observation
 
-/// Brings a few series over from an Eggiku for Android backup. Only you choose which, and the file is only read.
+/// Brings series over from an Eggiku for Android backup. Nothing happens until you tap Restore, and the file is only read.
 @Observable
 final class BackupRestore {
     enum Result: Equatable { case waiting, working, restored, skipped(String) }
@@ -14,13 +14,15 @@ final class BackupRestore {
     private(set) var isReading = false
     private(set) var isRestoring = false
     private(set) var problem: String?
-    /// Starts empty every time.
+    /// Starts with everything that matched.
     private(set) var picked: Set<String> = []
 
-    var isFull: Bool { picked.count >= SafeSeries.limit }
+    var restoredCount: Int { results.values.count { $0 == .restored } }
 
-    func pick(_ id: String, _ on: Bool) {
-        if !on { picked.remove(id) } else if !isFull { picked.insert(id) }
+    func pick(_ ids: [String], _ on: Bool) {
+        for id in ids where results[id] != .restored {
+            if on { picked.insert(id) } else { picked.remove(id) }
+        }
     }
 
     func open(_ url: URL) async {
@@ -30,7 +32,11 @@ final class BackupRestore {
         results = [:]
         problem = nil
         defer { isReading = false }
-        do { choices = try await Self.read(url) } catch { problem = "This file couldn't be read as an Eggiku backup. Nothing was changed." }
+        do {
+            let found = try await Self.read(url)
+            choices = found
+            picked = Set(found.titles.map(\.id))
+        } catch { problem = "This file couldn't be read as an Eggiku backup. Nothing was changed." }
     }
 
     @concurrent private nonisolated static func read(_ url: URL) async throws -> BackupChoices {
@@ -56,23 +62,31 @@ final class BackupRestore {
         defer { isRestoring = false }
         let titles = choices.titles.filter { picked.contains($0.id) && results[$0.id] != .restored }
         for title in titles { results[title.id] = .waiting }
-        for title in titles {
-            results[title.id] = .working
-            results[title.id] = await restore(title, from: source, into: library)
-            if results[title.id] == .restored { picked.remove(title.id) }
+        for start in stride(from: 0, to: titles.count, by: 100) {
+            let group = titles[start..<min(start + 100, titles.count)]
+            for title in group { results[title.id] = .working }
+            let found: [String: Series]
+            do { found = Dictionary(try await source.series(ids: group.map(\.id)).map { ($0.id, $0) }) { first, _ in first } } catch {
+                // The rest would fail too. They stay picked, so tapping Restore again carries on from here.
+                for title in titles[start...] { results[title.id] = .skipped(error.plainMessage) }
+                return
+            }
+            var arrivals: [LibraryStore.Arrival] = []
+            for title in group {
+                if let series = found[title.id], SafeSeries.isSafe(series) {
+                    arrivals.append(LibraryStore.Arrival(series: series, marks: Self.marks(title), categories: title.categories, lastRead: title.history.values.max()))
+                } else {
+                    results[title.id] = .skipped(found[title.id] == nil ? "No longer on MangaDex" : "Not confirmed safe")
+                    picked.remove(title.id)
+                }
+            }
+            let saved = await library.restore(arrivals)
+            for arrival in arrivals {
+                let done = saved.contains(arrival.series.key)
+                results[arrival.series.id] = done ? .restored : .skipped("Couldn't be saved")
+                if done { picked.remove(arrival.series.id) }
+            }
         }
-    }
-
-    private func restore(_ title: BackupChoices.Title, from source: any ComicSource, into library: LibraryStore) async -> Result {
-        let series: Series
-        do { series = try await source.series(id: title.id) } catch SourceError.notFound { return .skipped("No longer on MangaDex") } catch { return .skipped(error.plainMessage) }
-        guard series.id == title.id, SafeSeries.isSafe(series) else { return .skipped("Not confirmed safe") }
-        guard await library.restore(series, marks: Self.marks(title), categories: title.categories, lastRead: title.history.values.max()) else {
-            return .skipped("Couldn't be saved")
-        }
-        // The chapter list can also load later, when you open the series.
-        try? await library.refresh(series)
-        return .restored
     }
 
     static func marks(_ title: BackupChoices.Title) -> [String: ReadMark] {

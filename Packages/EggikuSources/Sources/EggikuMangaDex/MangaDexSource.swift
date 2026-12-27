@@ -49,6 +49,20 @@ public actor MangaDexSource: ComicSource {
         return series(reply.data)
     }
 
+    public func series(ids: [String]) async throws -> [Series] {
+        let ids = try ids.map(checked)
+        var all: [Series] = []
+        // MangaDex answers for up to 100 at a time.
+        for start in stride(from: 0, to: ids.count, by: 100) {
+            let part = Set(ids[start..<min(start + 100, ids.count)])
+            // Every rating is asked for, so one left out really is missing and not just filtered.
+            let items = [("limit", "100")] + Self.seriesIncludes + part.sorted().map { ("ids[]", $0) } + ContentRating.allCases.map { ("contentRating[]", $0.rawValue) }
+            let reply: ListReply<MangaData> = try await get("/manga", items)
+            all += reply.data.map { series($0) }.filter { part.contains($0.id) }
+        }
+        return all
+    }
+
     // MARK: Reading
 
     public func chapters(seriesID: String) async throws -> [Chapter] {

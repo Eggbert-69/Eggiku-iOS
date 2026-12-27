@@ -20,6 +20,9 @@ final class LibraryStore {
     @ObservationIgnored private let files: SafeFiles
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var loading: Task<Void, Never>?
+    /// Series still waiting for their first chapter list, such as after a big restore.
+    private(set) var awaitingChapters = 0
+    @ObservationIgnored private var isFilling = false
     @ObservationIgnored private var refreshing: [SeriesKey: Task<Void, any Error>] = [:]
     @ObservationIgnored private var tried: Set<SeriesKey> = []
     @ObservationIgnored let sources: SourceRegistry
@@ -195,13 +198,17 @@ final class LibraryStore {
         if failures > 0 { problem = failures == 1 ? "1 series couldn't be checked" : "\(failures) series couldn't be checked" }
     }
 
-    /// Series brought over from a backup can arrive before their chapters do. Each is tried once each time the app is opened.
+    /// Series brought over from a backup can arrive before their chapters do. Each is tried once each time the app is opened, most recently read first.
     func fetchMissing() async {
-        let missing = entries.filter { $0.total == 0 && !tried.contains($0.id) }.sorted { ($0.lastReadAt ?? $0.addedAt) > ($1.lastReadAt ?? $1.addedAt) }
-        for entry in missing {
-            if Task.isCancelled { return }
+        guard !isFilling else { return }
+        isFilling = true
+        defer { isFilling = false; awaitingChapters = 0 }
+        while !Task.isCancelled {
+            let missing = entries.filter { $0.total == 0 && !tried.contains($0.id) }
+            guard let entry = missing.max(by: { ($0.lastReadAt ?? $0.addedAt) < ($1.lastReadAt ?? $1.addedAt) }) else { return }
+            awaitingChapters = missing.count
             tried.insert(entry.id)
-            do { try await refresh(entry.series) } catch SourceError.offline {
+            do { try await refresh(entry.series) } catch SourceError.offline, SourceError.rateLimited(_), is CancellationError {
                 tried.remove(entry.id)
                 return
             } catch {}
@@ -282,22 +289,34 @@ final class LibraryStore {
     }
 
     /// Adds a series from a backup. What's already here is kept unless the backup is newer, and finished stays finished.
-    func restore(_ series: Series, marks: [String: ReadMark], categories: [String], lastRead: Date?) async -> Bool {
+    func restore(_ arrivals: [Arrival]) async -> Set<SeriesKey> {
         await load()
-        var record = await record(for: series)
-        for (id, mark) in marks {
-            if let old = record.marks[id], old.finished || old.updatedAt >= mark.updatedAt { continue }
-            record.marks[id] = mark
+        var saved = Set<SeriesKey>()
+        for arrival in arrivals {
+            let key = arrival.series.key
+            var record = await record(for: arrival.series)
+            for (id, mark) in arrival.marks {
+                if let old = record.marks[id], old.finished || old.updatedAt >= mark.updatedAt { continue }
+                record.marks[id] = mark
+            }
+            records[key] = record
+            if !contains(key) { entries.append(LibraryEntry(series: arrival.series)) }
+            if let index = entries.firstIndex(where: { $0.id == key }) {
+                for name in arrival.categories where !entries[index].categories.contains(name) { entries[index].categories.append(name) }
+                if let lastRead = arrival.lastRead { entries[index].lastReadAt = max(entries[index].lastReadAt ?? .distantPast, lastRead) }
+            }
+            recount(key)
+            if await saveRecord(key) { saved.insert(key) }
         }
-        records[series.key] = record
-        if !contains(series.key) { entries.append(LibraryEntry(series: series)) }
-        if let index = entries.firstIndex(where: { $0.id == series.key }) {
-            for name in categories where !entries[index].categories.contains(name) { entries[index].categories.append(name) }
-            if let lastRead { entries[index].lastReadAt = max(entries[index].lastReadAt ?? .distantPast, lastRead) }
-        }
-        recount(series.key)
-        let saved = await saveRecord(series.key)
-        return await saveIndex() && saved
+        return await saveIndex() ? saved : []
+    }
+
+    /// One series from an Android backup.
+    struct Arrival {
+        var series: Series
+        var marks: [String: ReadMark]
+        var categories: [String]
+        var lastRead: Date?
     }
 
     /// Everything needed to rebuild the library. Stops if any of it can't be read, rather than leaving something out.

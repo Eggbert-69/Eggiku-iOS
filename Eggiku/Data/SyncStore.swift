@@ -132,7 +132,7 @@ final class SyncStore {
         guard await load() else { return }
         problem = nil
         if on {
-            guard saved.chosen.count < SafeSeries.limit else { problem = "You can sync up to \(SafeSeries.limit) series for now."; return }
+            guard saved.chosen.count < SafeSeries.syncLimit else { problem = "You can sync up to \(SafeSeries.syncLimit) series for now."; return }
             guard let source = library.sources.source(SafeSeries.sourceID) else { return }
             do {
                 guard SafeSeries.isSafe(try await source.series(id: id)) else { problem = "MangaDex doesn't confirm this series as safe, so it won't sync."; return }

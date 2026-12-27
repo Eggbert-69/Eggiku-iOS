@@ -17,11 +17,21 @@ public protocol ComicSource: Sendable {
     func latest(page: Int) async throws -> ResultPage<Series>
     func popular(page: Int) async throws -> ResultPage<Series>
     func series(id: String) async throws -> Series
+    /// Many at once, in any order. Ones the source doesn't have are left out.
+    func series(ids: [String]) async throws -> [Series]
     /// Every chapter, newest first.
     func chapters(seriesID: String) async throws -> [Chapter]
     /// Page addresses can expire, so they are never saved.
     func pages(chapterID: String) async throws -> PageSet
     func reportImage(_ report: ImageReport) async
+}
+
+extension ComicSource {
+    public func series(ids: [String]) async throws -> [Series] {
+        var all: [Series] = []
+        for id in ids { do { all.append(try await series(id: id)) } catch SourceError.notFound {} }
+        return all
+    }
 }
 
 public enum SourceError: Error, Sendable, Equatable {

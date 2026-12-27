@@ -128,7 +128,7 @@ struct SyncScreen: View {
             }
             if sync.candidates.isEmpty { Text("Add a MangaDex series to your library first.").foregroundStyle(.secondary) }
         } header: { Text("Series to sync") } footer: {
-            Text("Up to \(SafeSeries.limit), each confirmed with MangaDex as not adult. Sync shares what you've read. It never adds or removes series, so add a series on Android first.")
+            Text("Up to \(SafeSeries.syncLimit), each confirmed with MangaDex as not adult. Sync shares what you've read. It never adds or removes series, so add a series on Android first.")
         }
     }
 }
@@ -149,6 +149,7 @@ struct RestoreScreen: View {
                     Text("Choose a backup made by Eggiku for Android. Settings and downloads aren't restored, and the file isn't changed.")
                 }
                 if let problem = restore.problem { Section { Label(problem, systemImage: "exclamationmark.triangle") } }
+                if !restore.results.isEmpty { progress }
                 if let choices = restore.choices { list(choices); skipped(choices) }
             }
             .searchable(text: $filter, prompt: "Find a series")
@@ -156,7 +157,12 @@ struct RestoreScreen: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.disabled(restore.isRestoring) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Restore \(restore.picked.count)") { Task { await restore.restorePicked(into: library) } }
+                    Button("Restore \(restore.picked.count)") {
+                        Task {
+                            await restore.restorePicked(into: library)
+                            await library.fetchMissing()
+                        }
+                    }
                         .disabled(restore.picked.isEmpty || restore.isRestoring)
                 }
             }
@@ -168,11 +174,22 @@ struct RestoreScreen: View {
         }
     }
 
+    private var progress: some View {
+        Section {
+            LabeledContent("Restored", value: restore.restoredCount, format: .number)
+            if library.awaitingChapters > 0 { LabeledContent("Chapter lists to get", value: library.awaitingChapters, format: .number) }
+        } footer: {
+            if library.awaitingChapters > 0 { Text("You can close this and start reading. The rest load while Eggiku is open.") }
+        }
+    }
+
     private func list(_ choices: BackupChoices) -> some View {
         let shown = filter.isEmpty ? choices.titles : choices.titles.filter { $0.title.localizedCaseInsensitiveContains(filter) }
+        let open = shown.map(\.id).filter { restore.results[$0] != .restored }
+        let allPicked = restore.picked.isSuperset(of: open)
         return Section {
             ForEach(shown) { title in
-                Toggle(isOn: Binding(get: { restore.picked.contains(title.id) }, set: { restore.pick(title.id, $0) })) {
+                Toggle(isOn: Binding(get: { restore.picked.contains(title.id) }, set: { restore.pick([title.id], $0) })) {
                     Text(title.title)
                     switch restore.results[title.id] {
                     case nil: Text("\(title.readCount) of \(title.chapters.count) chapters read")
@@ -183,11 +200,17 @@ struct RestoreScreen: View {
                     }
                 }
                 .tint(.green)
-                .disabled(restore.isRestoring || restore.results[title.id] == .restored || (restore.isFull && !restore.picked.contains(title.id)))
+                .disabled(restore.isRestoring || restore.results[title.id] == .restored)
             }
             if choices.titles.isEmpty { Text("Nothing here could be matched safely.").foregroundStyle(.secondary) }
-        } header: { Text("\(choices.titles.count) matched on MangaDex") } footer: {
-            Text("Choose up to \(SafeSeries.limit). Each is checked with MangaDex, and adult or unrated series are skipped.")
+        } header: {
+            HStack {
+                Text("\(choices.titles.count) matched on MangaDex")
+                Spacer()
+                if !open.isEmpty { Button(allPicked ? "Select none" : "Select all") { restore.pick(open, !allPicked) }.disabled(restore.isRestoring) }
+            }
+        } footer: {
+            Text("Each is checked with MangaDex, and adult or unrated series are skipped.")
         }
     }
 

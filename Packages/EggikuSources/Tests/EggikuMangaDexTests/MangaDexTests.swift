@@ -138,6 +138,20 @@ func failuresAreNamed(status: Int, error: SourceError) async {
     #expect(MangaDexSource.newestFirst(list).map(\.id) == ["3", "12", "11"])
 }
 
+@Test func manySeriesShareRequests() async throws {
+    let site = FakeSite("{\"data\":[\(manga)],\"limit\":100,\"offset\":0,\"total\":1}")
+    let ids = [seriesID] + (0..<149).map { _ in UUID().uuidString }
+    let found = try await MangaDexSource(transport: site).series(ids: ids)
+    let asked = await site.requests.compactMap(\.url).map { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems ?? [] }
+    #expect(asked.map { $0.count { $0.name == "ids[]" } } == [100, 50])
+    #expect(Set(asked.joined().filter { $0.name == "ids[]" }.compactMap(\.value)) == Set(ids.map { $0.lowercased() }))
+    #expect(asked.allSatisfy { $0.count { $0.name == "contentRating[]" } == ContentRating.allCases.count })
+    // The made-up reply names the same series twice, but it was only asked for once.
+    #expect(found.map(\.id) == [seriesID])
+    await #expect(throws: SourceError.notFound) { try await MangaDexSource(transport: site).series(ids: [seriesID, "../user"]) }
+    #expect(await site.requests.count == 2)
+}
+
 @Test func strangeIDsAreNeverSent() async {
     let site = FakeSite("{}")
     await #expect(throws: SourceError.notFound) { try await MangaDexSource(transport: site).series(id: "../user") }
