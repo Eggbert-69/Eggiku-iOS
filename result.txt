@@ -1,0 +1,2 @@
+::notice::Eggiku 1.0 (40), iOS 27.1+, 6.0M
+exit 0
