@@ -1,4 +1,4 @@
-import EggikuBackup
+@testable import EggikuBackup
 import Foundation
 import Testing
 @testable import EggikuSync
