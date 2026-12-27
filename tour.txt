@@ -1,0 +1,25 @@
+scripts/frames.swift:10:8: warning: 'add' was deprecated in macOS 27.0: Use the appropriate AVAssetReader.outputProvider(for:...) overload for your output and optional adaptor instead [#DeprecatedDeclaration]
+ 8 | let reader = try AVAssetReader(asset: asset)
+ 9 | let output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+10 | reader.add(output)
+   |        `- warning: 'add' was deprecated in macOS 27.0: Use the appropriate AVAssetReader.outputProvider(for:...) overload for your output and optional adaptor instead [#DeprecatedDeclaration]
+11 | reader.startReading()
+12 | 
+
+scripts/frames.swift:11:8: warning: 'startReading()' was deprecated in macOS 27.0: Use start() instead [#DeprecatedDeclaration]
+ 9 | let output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+10 | reader.add(output)
+11 | reader.startReading()
+   |        `- warning: 'startReading()' was deprecated in macOS 27.0: Use start() instead [#DeprecatedDeclaration]
+12 | 
+13 | let context = CIContext()
+
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+frames 395, stretches 7
+0 start 0.00 frames 42 length 2.53 longest gap 0.370
+1 start 7.73 frames 12 length 0.62 longest gap 0.087
+2 start 13.74 frames 44 length 2.00 longest gap 0.295
+3 start 20.01 frames 10 length 0.33 longest gap 0.048
+4 start 26.40 frames 8 length 0.31 longest gap 0.053
+5 start 32.67 frames 37 length 1.98 longest gap 0.282
+6 start 39.00 frames 7 length 0.31 longest gap 0.058
