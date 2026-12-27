@@ -13,6 +13,9 @@ struct Pose: Equatable {
     /// Where content below the crease starts, measured from the top of the screen.
     var lowerStart: CGFloat { crease.maxY }
 
+    /// Room between a page title and the crease, for screens whose first half has to end above it.
+    var roomAboveCrease: CGFloat { crease.minY - 8 - max(20, insets.top) - 52 }
+
     init() {}
 
     init(proxy: GeometryProxy, wide: Bool) {

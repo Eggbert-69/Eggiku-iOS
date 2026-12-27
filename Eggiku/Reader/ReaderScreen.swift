@@ -78,7 +78,8 @@ private struct ReaderContent: View {
     private var top: some View {
         HStack {
             GlassCircle(title: "Back", symbol: "chevron.left", size: 48) { dismiss() }
-            Spacer(minLength: 12)
+            // Sideways, the title stays left of the crease.
+            if pose.kind != .landscape { Spacer(minLength: 12) }
             VStack(spacing: 0) {
                 Text(model.series.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Text(model.chapter.label).font(.caption).foregroundStyle(palette.sub).lineLimit(1)
@@ -86,6 +87,7 @@ private struct ReaderContent: View {
             .foregroundStyle(palette.ink).padding(.horizontal, 22).frame(minHeight: 48)
             .glassEffect(.regular.tint(palette.panel), in: .capsule)
             .accessibilityElement(children: .combine)
+            .frame(maxWidth: pose.kind == .landscape ? max(0, pose.crease.minX - inset - 48 - 32) : nil, alignment: .leading)
             Spacer(minLength: 12)
             GlassCircle(title: "Reading options", symbol: "slider.horizontal.3", size: 48) { showsOptions = true }
         }
@@ -109,6 +111,9 @@ private struct ReaderContent: View {
                 .disabled(model.newer == nil)
         }
         .padding(.horizontal, inset).padding(.bottom, max(0, inset - pose.insets.bottom))
+        // Sideways, these sit right of the crease.
+        .frame(width: pose.kind == .landscape ? max(0, pose.size.width - pose.insets.trailing - pose.crease.maxX) : nil)
+        .frame(maxWidth: .infinity, alignment: .trailing)
         .sensoryFeedback(trigger: model.page) { _, _ in scrubbing ? .selection : nil }
     }
 }

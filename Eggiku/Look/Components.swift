@@ -136,6 +136,7 @@ struct RowLine: View {
 struct SettingRow<Value: View>: View {
     @Environment(\.palette) private var palette
     var title: LocalizedStringKey
+    var height: CGFloat = 54
     @ViewBuilder var value: Value
 
     var body: some View {
@@ -145,7 +146,7 @@ struct SettingRow<Value: View>: View {
             value.font(.subheadline).foregroundStyle(palette.sub)
         }
         .padding(.horizontal, 18)
-        .frame(minHeight: 54)
+        .frame(minHeight: height)
     }
 }
 

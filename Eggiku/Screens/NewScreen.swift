@@ -35,6 +35,11 @@ struct NewScreen: View {
         }
     }
 
+    /// Four rows end above the crease, even when the status area is tall.
+    private var rowHeight: CGFloat {
+        pose.kind == .folded ? 74 : pose.kind == .unfolded ? min(80, max(69, (pose.roomAboveCrease - 33) / 4)) : 80
+    }
+
     private var headerHeight: CGFloat { max(20, pose.insets.top) + 52 }
 
     private func section(_ day: Date, _ items: [NewChapter]) -> some View {
@@ -69,7 +74,7 @@ struct NewScreen: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, 12).frame(minHeight: folded ? 74 : 80).contentShape(.rect)
+            .padding(.leading, 12).frame(minHeight: rowHeight).contentShape(.rect)
         }
         .buttonStyle(.plain)
             DownloadButton(series: item.series, chapter: item.chapter).padding(.trailing, 14)

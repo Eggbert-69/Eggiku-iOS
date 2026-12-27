@@ -19,5 +19,11 @@ open_app -demo library; sleep 8
 for screen in library series reader options new search settings; do
   open_app -demo $screen; sleep 5; shot folded-$screen 1
 done
-for color in grey red purple green; do open_app -demo library -glass $color; sleep 4; shot folded-library-$color 1; done
+for color in grey red purple green; do
+  for screen in library series options settings; do open_app -demo $screen -glass $color; sleep 4; shot folded-$screen-$color 1; done
+done
+# The main transitions, as sheets of the frames that differ.
+xcrun simctl io "$ID" recordVideo --codec=h264 --display=1 --force build/tour.mp4 2>> $OUT/shots.txt & REC=$!
+sleep 2; open_app -demo tour; sleep 27; kill -INT $REC; wait $REC
+swift scripts/frames.swift build/tour.mp4 $OUT > $OUT/tour.txt 2>&1
 exit 0

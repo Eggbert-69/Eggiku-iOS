@@ -8,8 +8,12 @@ struct SettingsScreen: View {
     @Environment(DownloadStore.self) private var downloads
     @State private var showsDownloads = false
 
+    /// Closes up slightly when Glass and Reading wouldn't otherwise end above the crease.
+    private var tight: Bool { pose.kind == .unfolded && pose.roomAboveCrease < 366 }
+
     var body: some View {
         @Bindable var settings = settings
+        let row: CGFloat = tight ? 48 : 54
         ScrollView {
             VStack(spacing: 12) {
                 VStack(spacing: 12) {
@@ -17,11 +21,11 @@ struct SettingsScreen: View {
                     VStack(spacing: 0) {
                         SectionTitle(title: "Reading")
                         Group26 {
-                            SettingRow(title: "Side margins, folded") { MarginMenu(value: $settings.foldedMargin) }
+                            SettingRow(title: "Side margins, folded", height: row) { MarginMenu(value: $settings.foldedMargin) }
                             RowLine()
-                            SettingRow(title: "Side margins, unfolded") { MarginMenu(value: $settings.unfoldedMargin) }
+                            SettingRow(title: "Side margins, unfolded", height: row) { MarginMenu(value: $settings.unfoldedMargin) }
                             RowLine()
-                            SettingRow(title: "Keep screen on") {
+                            SettingRow(title: "Keep screen on", height: row) {
                                 Toggle("Keep screen on", isOn: $settings.keepScreenOn).labelsHidden().tint(.green)
                             }
                         }
@@ -83,7 +87,7 @@ struct SettingsScreen: View {
                         .accessibilityAddTraits(settings.glass == color ? .isSelected : [])
                     }
                 }
-                .padding(.vertical, 14).padding(.horizontal, 10)
+                .padding(.vertical, tight ? 8 : 14).padding(.horizontal, 10)
             }
         }
         .sensoryFeedback(.selection, trigger: settings.glass)

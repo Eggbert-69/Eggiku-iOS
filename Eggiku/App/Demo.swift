@@ -11,6 +11,7 @@ enum Demo {
     }
     /// Set by tests, which can't pass launch arguments for each screen.
     static var forced: String?
+    static var forcedGlass: GlassColor?
     static var screen: String? { forced ?? argument("demo") }
     static var isOn: Bool { screen != nil }
     static var tab: AppTab? { screen.flatMap(AppTab.init) }
@@ -19,7 +20,7 @@ enum Demo {
         let defaults = UserDefaults(suiteName: "demo")!
         defaults.removePersistentDomain(forName: "demo")
         let settings = AppSettings(defaults: defaults)
-        settings.glass = argument("glass").flatMap(GlassColor.init) ?? .black
+        settings.glass = forcedGlass ?? argument("glass").flatMap(GlassColor.init) ?? .black
         return settings
     }
 
@@ -36,7 +37,30 @@ enum Demo {
         }
     }
 
+    /// Plays the main transitions, with a still moment between each, so they can be recorded.
+    private static var toured = false
+    private static func tour(path: Binding<[SeriesRoute]>, reader: Binding<ReaderRoute?>, settings: Binding<Bool>) async {
+        guard !toured else { return }
+        toured = true
+        let series = DemoSource.series(0)
+        let chapter = DemoSource.chapters(0).first { $0.number == "393" }!
+        let steps: [() -> Void] = [
+            { path.wrappedValue = [SeriesRoute(series: series, zoomID: "hero")] },
+            { path.wrappedValue = [] },
+            { reader.wrappedValue = ReaderRoute(series: series, chapter: chapter, zoomID: "hero") },
+            { reader.wrappedValue = nil },
+            { settings.wrappedValue = true },
+            { settings.wrappedValue = false },
+        ]
+        try? await Task.sleep(for: .seconds(6))
+        for step in steps {
+            step()
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
+
     static func follow(path: Binding<[SeriesRoute]>, reader: Binding<ReaderRoute?>, settings: Binding<Bool>) async {
+        if screen == "tour" { return await tour(path: path, reader: reader, settings: settings) }
         guard let screen, ["series", "reader", "options", "settings"].contains(screen) else { return }
         try? await Task.sleep(for: .seconds(1.5))
         switch screen {

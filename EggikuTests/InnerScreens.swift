@@ -17,10 +17,18 @@ import UIKit
         try await draw(screen, size: CGSize(width: Self.portrait.height, height: Self.portrait.width), name: "wide-\(screen)")
     }
 
-    private func draw(_ screen: String, size: CGSize, name: String) async throws {
+    @Test(arguments: [GlassColor.grey, .red, .purple, .green])
+    func colors(glass: GlassColor) async throws {
+        for screen in ["library", "series", "reader", "options", "new", "search", "settings"] {
+            try await draw(screen, size: Self.portrait, name: "inner-\(screen)-\(glass.rawValue)", glass: glass)
+        }
+    }
+
+    private func draw(_ screen: String, size: CGSize, name: String, glass: GlassColor = .black) async throws {
         guard let folder = ProcessInfo.processInfo.environment["EGGIKU_SHOTS"] else { return }
         Demo.forced = screen
-        defer { Demo.forced = nil }
+        Demo.forcedGlass = glass
+        defer { Demo.forced = nil; Demo.forcedGlass = nil }
         let library = Demo.library()
         let downloads = DownloadStore(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), sources: library.sources)
         let host = UIHostingController(rootView: RootView().environment(Demo.settings()).environment(library).environment(downloads))

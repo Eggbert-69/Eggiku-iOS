@@ -57,11 +57,19 @@ struct SeriesScreen: View {
     private func summary(_ record: SeriesRecord, _ readable: [Chapter]) -> some View {
         let folded = pose.kind == .folded
         let read = readable.count { record.marks[$0.id]?.finished == true }
+        // With the phone open, the cover fits between the buttons and the crease.
+        let top = max(82, pose.insets.top + 62)
+        let tall = max(160, min(304, pose.crease.minY - top - 20))
+        let cover: CGSize = switch pose.kind {
+        case .folded: CGSize(width: 128, height: 184)
+        case .landscape: CGSize(width: 150, height: 215)
+        case .unfolded: CGSize(width: tall * 212 / 304, height: tall)
+        }
         return ZStack(alignment: .bottom) {
             CoverArt(url: series.coverURL).blur(radius: 26).scaleEffect(1.2).overlay(palette.background.opacity(0.55)).clipped()
             HStack(spacing: folded ? 18 : 26) {
                 CoverArt(url: series.coverURL)
-                    .frame(width: folded ? 128 : pose.kind == .landscape ? 150 : 212, height: folded ? 184 : pose.kind == .landscape ? 215 : 304)
+                    .frame(width: cover.width, height: cover.height)
                     .clipShape(.rect(cornerRadius: 18))
                     .shadow(color: .black.opacity(0.4), radius: 14, y: 10)
                 VStack(alignment: .leading, spacing: folded ? 10 : 16) {
@@ -90,7 +98,7 @@ struct SeriesScreen: View {
                     }
                 }
             }
-            .padding(.horizontal, pose.side).padding(.bottom, folded ? 18 : pose.kind == .landscape ? 60 : 59)
+            .padding(.horizontal, pose.side).padding(.bottom, folded ? 18 : pose.kind == .landscape ? 60 : max(20, pose.crease.midY - top - tall))
         }
     }
 

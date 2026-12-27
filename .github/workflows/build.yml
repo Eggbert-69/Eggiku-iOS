@@ -31,11 +31,6 @@ jobs:
       - name: Tests on the simulator
         if: always() && steps.compile.outcome == 'success'
         run: bash scripts/ci-app-tests.sh
-      - name: Look for the hinge control
-        if: always() && steps.compile.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 8
-        run: bash scripts/ci-hub.sh
       - name: Publish results
         if: always()
         run: bash scripts/ci-publish.sh

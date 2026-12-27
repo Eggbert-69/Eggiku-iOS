@@ -14,7 +14,7 @@ echo "app tests exit $code" >> build/out/app-tests.txt
 # Every screen at the inner display's size.
 TEST_RUNNER_EGGIKU_SHOTS="$PWD/build/out" xcodebuild -scheme Eggiku -configuration Debug -destination "id=$ID" -derivedDataPath build/dd \
   -clonedSourcePackagesDirPath build/spm CODE_SIGNING_ALLOWED=NO -only-testing:EggikuTests/InnerScreens test-without-building > build/inner.log 2>&1
-grep -E '✔|✘|error:' build/inner.log | tail -20 >> build/out/app-tests.txt
+grep -E '✔|✘|error:' build/inner.log | tail -40 >> build/out/app-tests.txt
 for f in build/out/inner-*.png build/out/wide-*.png; do
   [ -f "$f" ] && sips -s format jpeg -s formatOptions 70 -Z 1100 "$f" --out "${f%.png}.jpg" > /dev/null && rm "$f"
 done
