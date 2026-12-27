@@ -156,6 +156,8 @@ struct PageTitle: View {
     var title: LocalizedStringKey
     var symbol: String
     var buttonTitle: LocalizedStringKey
+    /// Set when the button's screen grows out of the button.
+    var zoomID: String?
     var action: () -> Void
 
     var body: some View {
@@ -163,7 +165,11 @@ struct PageTitle: View {
             Text(title).font(.system(size: pose.kind == .folded ? 30 : 36, weight: .bold)).foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            GlassCircle(title: buttonTitle, symbol: symbol, action: action)
+            if let zoomID {
+                GlassCircle(title: buttonTitle, symbol: symbol, action: action).zoomSource(zoomID, cornerRadius: 22)
+            } else {
+                GlassCircle(title: buttonTitle, symbol: symbol, action: action)
+            }
         }
         .frame(minHeight: 44)
     }

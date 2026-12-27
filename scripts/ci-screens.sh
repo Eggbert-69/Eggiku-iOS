@@ -24,6 +24,6 @@ for color in grey red purple green; do
 done
 # The main transitions, as sheets of the frames that differ.
 xcrun simctl io "$ID" recordVideo --codec=h264 --display=1 --force build/tour.mp4 2>> $OUT/shots.txt & REC=$!
-sleep 2; open_app -demo tour; sleep 27; kill -INT $REC; wait $REC
+sleep 2; open_app -demo tour; sleep 33; kill -INT $REC; wait $REC
 swift scripts/frames.swift build/tour.mp4 $OUT > $OUT/tour.txt 2>&1
 exit 0

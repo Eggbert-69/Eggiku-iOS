@@ -46,6 +46,8 @@ enum Demo {
         let chapter = DemoSource.chapters(0).first { $0.number == "393" }!
         let steps: [() -> Void] = [
             { path.wrappedValue = [SeriesRoute(series: series, zoomID: "hero")] },
+            { reader.wrappedValue = ReaderRoute(series: series, chapter: chapter, zoomID: "series-cover") },
+            { reader.wrappedValue = nil },
             { path.wrappedValue = [] },
             { reader.wrappedValue = ReaderRoute(series: series, chapter: chapter, zoomID: "hero") },
             { reader.wrappedValue = nil },

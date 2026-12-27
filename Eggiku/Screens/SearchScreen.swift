@@ -25,7 +25,7 @@ struct SearchScreen: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 12) {
-                PageTitle(title: "Search", symbol: "line.3.horizontal", buttonTitle: "Settings", action: actions.settings)
+                PageTitle(title: "Search", symbol: "line.3.horizontal", buttonTitle: "Settings", zoomID: "settings", action: actions.settings)
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold))
                     TextField("", text: $text, prompt: Text("All sources").foregroundStyle(palette.sub))

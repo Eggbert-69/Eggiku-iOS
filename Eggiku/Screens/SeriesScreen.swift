@@ -71,6 +71,7 @@ struct SeriesScreen: View {
                 CoverArt(url: series.coverURL)
                     .frame(width: cover.width, height: cover.height)
                     .clipShape(.rect(cornerRadius: 18))
+                    .zoomSource("series-cover", cornerRadius: 18)
                     .shadow(color: .black.opacity(0.4), radius: 14, y: 10)
                 VStack(alignment: .leading, spacing: folded ? 10 : 16) {
                     VStack(alignment: .leading, spacing: 6) {

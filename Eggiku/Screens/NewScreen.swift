@@ -30,7 +30,7 @@ struct NewScreen: View {
         .scrollIndicators(.hidden)
         .refreshable { await library.refreshLibrary() }
         .safeAreaInset(edge: .top, spacing: 0) {
-            PageTitle(title: "New", symbol: "line.3.horizontal", buttonTitle: "Settings", action: actions.settings)
+            PageTitle(title: "New", symbol: "line.3.horizontal", buttonTitle: "Settings", zoomID: "settings", action: actions.settings)
                 .padding(.horizontal, pose.side).padding(.bottom, 8).padding(.top, pose.insets.top > 20 ? 0 : 20 - pose.insets.top)
         }
     }
