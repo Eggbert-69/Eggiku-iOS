@@ -44,19 +44,36 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v7
-      - run: bash scripts/ci-device-build.sh
+        with:
+          persist-credentials: false
+      - name: Compile for iPhone
+        run: |
+          mkdir -p build
+          bash scripts/ci-device-build.sh > build/device-short.log 2>&1
+          code=$?
+          cat build/device-short.log
+          echo "exit $code" >> build/device-short.log
+          exit $code
+        shell: bash {0}
+      - name: Keep the result
+        if: always()
+        run: bash scripts/ci-note.sh ci-device build/device-short.log
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # The shared packages, including sync against SyncYomi's own code with made-up libraries.
   packages:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version: stable
@@ -71,6 +88,11 @@ jobs:
           swift test > test.log 2>&1
           code=$?
           cat test.log
-          # One annotation, so the result can be read without signing in.
-          echo "::notice::$(grep -E "✘|error:|Test run with|COMPAT" test.log | sort -u | cut -c1-260 | head -45 | sed "s|$PWD||g" | awk '{printf "%s%%0A", $0}')"
+          grep -E "✘|error:|Test run with|COMPAT" test.log | grep -v "Test case passing" | sort -u | cut -c1-300 | head -60 > short.log
+          echo "exit $code" >> short.log
           exit $code
+      - name: Keep the result
+        if: always()
+        run: bash scripts/ci-note.sh ci-packages Packages/EggikuSources/short.log
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
