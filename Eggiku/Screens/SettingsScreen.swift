@@ -1,0 +1,111 @@
+import SwiftUI
+
+struct SettingsScreen: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.palette) private var palette
+    @Environment(\.pose) private var pose
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        @Bindable var settings = settings
+        ScrollView {
+            VStack(spacing: 12) {
+                VStack(spacing: 12) {
+                    glass
+                    VStack(spacing: 0) {
+                        SectionTitle(title: "Reading")
+                        Group26 {
+                            SettingRow(title: "Side margins, folded") { MarginMenu(value: $settings.foldedMargin) }
+                            RowLine()
+                            SettingRow(title: "Side margins, unfolded") { MarginMenu(value: $settings.unfoldedMargin) }
+                            RowLine()
+                            SettingRow(title: "Keep screen on") {
+                                Toggle("Keep screen on", isOn: $settings.keepScreenOn).labelsHidden().tint(.green)
+                            }
+                        }
+                    }
+                }
+                .frame(minHeight: pose.kind == .unfolded ? max(0, pose.lowerStart + 4 - max(20, pose.insets.top) - 52) : nil, alignment: .top)
+                VStack(spacing: 0) {
+                    SectionTitle(title: "Home")
+                    Group26 {
+                        SettingRow(title: "Home server") { Text("Not set up") }
+                        RowLine()
+                        SettingRow(title: "Sync with Eggiku") { Text("Not set up") }
+                        RowLine()
+                        SettingRow(title: "App signing") { Text(Signing.status) }
+                        RowLine()
+                        SettingRow(title: "Downloads") { Text("None") }
+                    }
+                }
+            }
+            .padding(.horizontal, pose.side).padding(.bottom, 24)
+        }
+        .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            PageTitle(title: "Settings", symbol: "xmark", buttonTitle: "Close settings") { dismiss() }
+                .padding(.horizontal, pose.side).padding(.bottom, 8).padding(.top, pose.insets.top > 20 ? 0 : 20 - pose.insets.top)
+        }
+    }
+
+    private var glass: some View {
+        let size: CGFloat = pose.kind == .folded ? 44 : 58
+        return VStack(spacing: 0) {
+            SectionTitle(title: "Glass")
+            Group26 {
+                HStack(spacing: 0) {
+                    ForEach(GlassColor.allCases) { color in
+                        Button { settings.glass = color } label: {
+                            VStack(spacing: 10) {
+                                Circle().fill(color.palette.dot)
+                                    .overlay(Circle().fill(RadialGradient(colors: [.white.opacity(0.55), .clear], center: UnitPoint(x: 0.34, y: 0.26), startRadius: 0, endRadius: size * 0.5)))
+                                    .frame(width: size, height: size)
+                                    .padding(4)
+                                    .overlay(Circle().strokeBorder(palette.ink, lineWidth: 2.5).opacity(settings.glass == color ? 1 : 0))
+                                Text(color.label).font(.footnote.weight(.medium)).foregroundStyle(palette.ink)
+                            }
+                            .frame(maxWidth: .infinity).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(settings.glass == color ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 14).padding(.horizontal, 10)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: settings.glass)
+    }
+}
+
+struct MarginMenu: View {
+    @Binding var value: Double
+
+    var body: some View {
+        Menu {
+            Picker("Side margins", selection: Binding(get: { Int(value.rounded()) }, set: { value = Double($0) })) {
+                ForEach([0, 15, 30, 45, 60, 90], id: \.self) { Text($0 == 0 ? "None" : "\($0) points").tag($0) }
+            }
+        } label: {
+            Text(value < 1 ? "None" : "\(Int(value.rounded())) points").contentTransition(.numericText())
+        }
+    }
+}
+
+/// Reads the real expiry date from the certificate this copy was signed with.
+enum Signing {
+    static let expires: Date? = {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(from: data[start.lowerBound..<end.upperBound], format: nil) as? [String: Any]
+        else { return nil }
+        return plist["ExpirationDate"] as? Date
+    }()
+
+    static var status: String {
+        guard let expires else { return "Unknown" }
+        let days = Calendar.current.dateComponents([.day], from: .now, to: expires).day ?? 0
+        return expires < .now ? "Expired" : days == 0 ? "Expires today" : days == 1 ? "1 day left" : "\(days) days left"
+    }
+}

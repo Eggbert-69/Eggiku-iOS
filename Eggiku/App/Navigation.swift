@@ -1,0 +1,106 @@
+import EggikuSourceAPI
+import SwiftUI
+
+struct SeriesRoute: Hashable {
+    var series: Series
+    var zoomID: String
+}
+
+struct ReaderRoute: Identifiable, Hashable {
+    var series: Series
+    var chapter: Chapter
+    var zoomID: String
+    var id: String { "\(series.sourceID)/\(chapter.id)" }
+}
+
+struct ScreenActions {
+    var open: (Series, String) -> Void = { _, _ in }
+    var read: (Series, Chapter, String) -> Void = { _, _, _ in }
+    var settings: () -> Void = {}
+}
+
+extension EnvironmentValues {
+    @Entry var actions = ScreenActions()
+    @Entry var zoomSpace: Namespace.ID?
+}
+
+extension View {
+    /// Marks where a cover grows from, and returns to.
+    func zoomSource(_ id: String, cornerRadius: CGFloat) -> some View {
+        modifier(ZoomSource(id: id, cornerRadius: cornerRadius))
+    }
+}
+
+private struct ZoomSource: ViewModifier {
+    @Environment(\.zoomSpace) private var space
+    var id: String
+    var cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        if let space {
+            content.matchedTransitionSource(id: id, in: space) { $0.clipShape(.rect(cornerRadius: cornerRadius)) }
+        } else {
+            content
+        }
+    }
+}
+
+/// One tab: its screens, the reader and settings.
+struct ScreenStack<Content: View>: View {
+    @Environment(AppSettings.self) private var settings
+    @Namespace private var space
+    @State private var path: [SeriesRoute] = []
+    @State private var reader: ReaderRoute?
+    @State private var showsSettings = false
+    @ViewBuilder var content: Content
+
+    private var actions: ScreenActions {
+        ScreenActions(
+            open: { path.append(SeriesRoute(series: $0, zoomID: $1)) },
+            read: { reader = ReaderRoute(series: $0, chapter: $1, zoomID: $2) },
+            settings: { showsSettings = true })
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            PoseReader { content }
+                .background { Backdrop() }
+                .toolbarVisibility(.hidden, for: .navigationBar)
+                .navigationDestination(for: SeriesRoute.self) { route in
+                    PoseReader { SeriesScreen(series: route.series) }
+                        .background { Backdrop() }
+                        .navigationTransition(.zoom(sourceID: route.zoomID, in: space))
+                        .toolbarVisibility(.hidden, for: .tabBar)
+                }
+        }
+        .environment(\.actions, actions)
+        .environment(\.zoomSpace, space)
+        .fullScreenCover(item: $reader) { route in
+            PoseReader { ReaderScreen(series: route.series, chapter: route.chapter) }
+                .navigationTransition(.zoom(sourceID: route.zoomID, in: space))
+                .toolbarVerticalBehavior(.disabled)
+                .modifier(Themed())
+        }
+        .fullScreenCover(isPresented: $showsSettings) {
+            PoseReader { SettingsScreen() }
+                .background { Backdrop() }
+                .navigationTransition(.zoom(sourceID: "settings", in: space))
+                .modifier(Themed())
+        }
+        #if DEBUG
+        .task { await Demo.follow(path: $path, reader: $reader, settings: $showsSettings) }
+        #endif
+    }
+}
+
+/// Presented screens start a new environment, so the glass color is set again.
+struct Themed: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    func body(content: Content) -> some View {
+        content
+            .tint(settings.glass.palette.ink)
+            .environment(\.palette, settings.glass.palette)
+            .preferredColorScheme(settings.glass.scheme)
+            .animation(Motion.soft, value: settings.glass)
+    }
+}
