@@ -58,7 +58,7 @@ struct RootView: View {
             await downloads.load()
             await library.load()
             #if DEBUG
-            if Demo.isOn { await Demo.fill(library); if let start = Demo.tab { tab = start } }
+            if Demo.isOn { Demo.fill(library); if let start = Demo.tab { tab = start } }
             #endif
         }
     }

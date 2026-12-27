@@ -26,7 +26,13 @@ enum Demo {
         return LibraryStore(folder: folder, sources: SourceRegistry(all: [DemoSource()]))
     }
 
-    static func fill(_ library: LibraryStore) async { await library.fillDemo() }
+    static func fill(_ library: LibraryStore) {
+        library.fillDemo()
+        guard argument("turn") != nil else { return }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        }
+    }
 
     static func follow(path: Binding<[SeriesRoute]>, reader: Binding<ReaderRoute?>, settings: Binding<Bool>) async {
         guard let screen, ["series", "reader", "options", "settings"].contains(screen) else { return }
