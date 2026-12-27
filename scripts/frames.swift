@@ -40,7 +40,8 @@ for (index, group) in groups.enumerated() {
     let gaps = zip(group, group.dropFirst()).map { $1.time - $0.time }
     print(index, "start", String(format: "%.2f", group[0].time), "frames", group.count, "length", String(format: "%.2f", group.last!.time - group[0].time), "longest gap", String(format: "%.3f", gaps.max() ?? 0))
     guard group.count > 2 else { continue }
-    let shown = Array(group.prefix(40)), columns = 10, rows = (shown.count + columns - 1) / columns
+    let every = max(1, (group.count + 39) / 40)
+    let shown = group.enumerated().filter { $0.offset % every == 0 }.map(\.element), columns = 10, rows = (shown.count + columns - 1) / columns
     let sheet = CGContext(data: nil, width: columns * Int(tile.width), height: rows * Int(tile.height + 16), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     NSGraphicsContext.current = NSGraphicsContext(cgContext: sheet, flipped: false)
     for (i, frame) in shown.enumerated() {

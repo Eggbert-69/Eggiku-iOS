@@ -59,7 +59,24 @@ struct ProgressLine: View {
     }
 }
 
-/// Fills reserved space, then fades in. Never changes layout.
+/// Covers already on screen somewhere, so the next screen can show them in its first frame.
+enum CoverMemory {
+    private static let covers: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.totalCostLimit = 60 << 20
+        return cache
+    }()
+
+    static func cover(_ url: URL?) -> UIImage? { url.flatMap { covers.object(forKey: $0 as NSURL) } }
+
+    /// Keeps the sharpest copy seen.
+    static func keep(_ image: UIImage, for url: URL) {
+        if let old = cover(url), old.size.width >= image.size.width { return }
+        covers.setObject(image, forKey: url as NSURL, cost: (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0))
+    }
+}
+
+/// Fills reserved space, then fades in unless the cover was already on screen. Never changes layout.
 struct CoverArt: View {
     @Environment(\.palette) private var palette
     @Environment(\.displayScale) private var scale
@@ -72,7 +89,7 @@ struct CoverArt: View {
         GeometryReader { proxy in
             ZStack {
                 palette.fill
-                if let image {
+                if let image = image ?? CoverMemory.cover(url) {
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: proxy.size.width, height: proxy.size.height, alignment: alignment)
                         .transition(.opacity)
@@ -90,7 +107,8 @@ struct CoverArt: View {
         // Round up so folding doesn't fetch a slightly different size.
         let pixels = max(320, Int((width * scale / 320).rounded(.up)) * 320)
         guard let loaded = try? await ImageLoader.shared.image(URLRequest(url: url), width: pixels), !Task.isCancelled else { return }
-        withAnimation(Motion.soft) { image = loaded }
+        if CoverMemory.cover(url) == nil { withAnimation(Motion.soft) { image = loaded } } else { image = loaded }
+        CoverMemory.keep(loaded, for: url)
         shownURL = url
     }
 }

@@ -66,6 +66,8 @@ struct ScreenStack<Content: View>: View {
             PoseReader { content }
                 .background { Backdrop() }
                 .toolbarVisibility(.hidden, for: .navigationBar)
+                // Follows the path, so the tab bar starts back as soon as the return begins.
+                .toolbarVisibility(path.isEmpty ? .visible : .hidden, for: .tabBar)
                 .navigationDestination(for: SeriesRoute.self) { route in
                     PoseReader { SeriesScreen(series: route.series) }
                         .background { Backdrop() }

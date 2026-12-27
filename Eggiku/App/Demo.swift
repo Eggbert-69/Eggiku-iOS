@@ -55,9 +55,13 @@ enum Demo {
             { settings.wrappedValue = false },
         ]
         try? await Task.sleep(for: .seconds(6))
+        // Slow motion, so a slow recorder still catches each movement.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.layer.speed = 0.2 }
+        }
         for step in steps {
             step()
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(6))
         }
     }
 

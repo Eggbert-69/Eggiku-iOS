@@ -159,7 +159,7 @@ struct ReadingOptions: View {
         }
         .padding(18)
         // Keeps Apple's glass, but in your color rather than the page's.
-        .background(palette.panel.opacity(0.75).ignoresSafeArea())
+        .background(palette.panel.opacity(0.9).ignoresSafeArea())
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .statusBarHidden()
         .presentationDetents([.height(height)])

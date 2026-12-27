@@ -11,6 +11,7 @@ struct SeriesScreen: View {
     @Environment(\.palette) private var palette
     @Environment(\.pose) private var pose
     @Environment(\.actions) private var actions
+    @Environment(\.colorScheme) private var scheme
     var series: Series
     @State private var order = ChapterOrder.newestRead
     @State private var loading = false
@@ -57,8 +58,10 @@ struct SeriesScreen: View {
     private func summary(_ record: SeriesRecord, _ readable: [Chapter]) -> some View {
         let folded = pose.kind == .folded
         let read = readable.count { record.marks[$0.id]?.finished == true }
+        let light = scheme == .light
+        let sub = light ? palette.ink.opacity(0.85) : palette.sub
         // With the phone open, the cover fits between the buttons and the crease.
-        let top = max(82, pose.insets.top + 62)
+        let top = max(82, pose.insets.top + 10)
         let tall = max(160, min(304, pose.crease.minY - top - 20))
         let cover: CGSize = switch pose.kind {
         case .folded: CGSize(width: 128, height: 184)
@@ -66,7 +69,7 @@ struct SeriesScreen: View {
         case .unfolded: CGSize(width: tall * 212 / 304, height: tall)
         }
         return ZStack(alignment: .bottom) {
-            CoverArt(url: series.coverURL).blur(radius: 26).scaleEffect(1.2).overlay(palette.background.opacity(0.55)).clipped()
+            CoverArt(url: series.coverURL).blur(radius: 26).scaleEffect(1.2).overlay(palette.background.opacity(light ? 0.7 : 0.55)).clipped()
             HStack(spacing: folded ? 18 : 26) {
                 CoverArt(url: series.coverURL)
                     .frame(width: cover.width, height: cover.height)
@@ -78,10 +81,10 @@ struct SeriesScreen: View {
                         Text(series.title).font(.system(size: folded ? 28 : pose.kind == .landscape ? 30 : 40, weight: .bold))
                             .lineLimit(3).minimumScaleFactor(0.6).foregroundStyle(palette.ink)
                             .accessibilityAddTraits(.isHeader)
-                        Text(details).font(.subheadline).foregroundStyle(palette.sub).lineLimit(2)
+                        Text(details).font(.subheadline).foregroundStyle(sub).lineLimit(2)
                     }
                     ProgressLine(value: readable.isEmpty ? 0 : Double(read) / Double(readable.count))
-                    Text("\(read) of \(readable.count) read").font(.footnote).foregroundStyle(palette.sub)
+                    Text("\(read) of \(readable.count) read").font(.footnote).foregroundStyle(sub)
                     HStack(spacing: 10) {
                         Button { if let next = record.next { actions.read(series, next, "series-cover") } } label: {
                             Text(read == 0 ? "Start" : "Resume").frame(maxWidth: .infinity)
