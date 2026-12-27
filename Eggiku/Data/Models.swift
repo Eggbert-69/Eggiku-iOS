@@ -4,8 +4,13 @@ import Foundation
 nonisolated struct SeriesKey: Hashable, Codable, Sendable {
     var sourceID: String
     var seriesID: String
+    /// Safe to use as a file name. Anything unusual gets a short code added, so two series never share a file.
     var fileName: String {
-        "\(sourceID)_\(seriesID)".map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? String($0) : "-" }.joined()
+        let full = "\(sourceID)_\(seriesID)"
+        let safe = String(full.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") ? $0 : "-" }.prefix(80))
+        if safe == full { return safe }
+        let code = full.utf8.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+        return "\(safe)-\(String(code, radix: 36))"
     }
 }
 

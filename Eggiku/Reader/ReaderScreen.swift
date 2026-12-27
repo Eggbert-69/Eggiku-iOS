@@ -141,7 +141,7 @@ struct ReadingOptions: View {
             VStack(spacing: 0) {
                 SettingRow(title: "Brightness") {
                     Slider(value: $brightness, in: 0...1) { Text("Brightness") }.frame(maxWidth: 280)
-                        .onChange(of: brightness) { _, value in screen?.brightness = value }
+                        .onChange(of: brightness) { _, value in screen?.brightness = CGFloat(value) }
                 }
                 RowLine()
                 SettingRow(title: folded ? "Side margins, folded" : "Side margins, unfolded") {
@@ -158,7 +158,7 @@ struct ReadingOptions: View {
         .presentationBackgroundInteraction(.enabled)
         .onAppear {
             screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
-            brightness = screen?.brightness ?? 0.5
+            if let screen { brightness = Double(screen.brightness) }
         }
     }
 }

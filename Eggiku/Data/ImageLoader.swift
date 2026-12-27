@@ -49,6 +49,7 @@ actor ImageLoader {
         #if DEBUG
         if url.scheme == DemoArt.scheme { return try DemoArt.data(for: url) }
         #endif
+        if url.scheme == LocalSource.scheme { return try LocalSource.data(for: url) }
         if url.isFileURL { return try Data(contentsOf: url, options: .mappedIfSafe) }
         let start = ContinuousClock.now
         func send(_ success: Bool, _ bytes: Int, _ response: URLResponse?) {

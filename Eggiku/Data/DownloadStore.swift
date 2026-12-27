@@ -61,6 +61,8 @@ final class DownloadStore {
     }
 
     func state(_ series: Series, _ chapter: Chapter) -> State {
+        // Your own files are already on the phone.
+        if series.sourceID == LocalSource.sourceID { return .saved }
         let id = "\(series.sourceID)/\(chapter.id)"
         if saved.contains(where: { $0.id == id }) { return .saved }
         if let current, current.id == id { return .saving(current.progress) }

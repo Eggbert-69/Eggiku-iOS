@@ -20,7 +20,7 @@ struct EggikuApp: App {
         #endif
         _settings = State(initialValue: AppSettings())
         let folder = URL.applicationSupportDirectory.appending(path: "Library")
-        let sources = SourceRegistry(all: [MangaDexSource(transport: WebTransport())])
+        let sources = SourceRegistry(all: [MangaDexSource(transport: WebTransport()), LocalSource()])
         _library = State(initialValue: LibraryStore(folder: folder, sources: sources))
         _downloads = State(initialValue: DownloadStore(folder: .applicationSupportDirectory.appending(path: "Downloads"), sources: sources))
     }
