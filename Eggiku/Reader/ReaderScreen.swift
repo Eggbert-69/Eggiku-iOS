@@ -5,6 +5,8 @@ struct ReaderScreen: View {
     var series: Series
     var chapter: Chapter
     @Environment(LibraryStore.self) private var library
+    @Environment(DownloadStore.self) private var downloads
+    @Environment(AppSettings.self) private var settings
     @State private var model: ReaderModel?
 
     var body: some View {
@@ -14,7 +16,7 @@ struct ReaderScreen: View {
         }
         .onAppear {
             guard model == nil else { return }
-            let model = ReaderModel(series: series, chapter: chapter, library: library)
+            let model = ReaderModel(series: series, chapter: chapter, library: library, downloads: downloads, savesNext: settings.savesNext)
             self.model = model
             model.load()
         }

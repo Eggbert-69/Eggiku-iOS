@@ -80,6 +80,14 @@ final class LibraryStore {
         await saveRecord(series.key)
     }
 
+    /// The next chapters to have ready, starting with the one being read.
+    func upcoming(_ key: SeriesKey, count: Int) -> [Chapter] {
+        guard let record = records[key], let next = record.next else { return [] }
+        let list = record.readable
+        guard let index = list.firstIndex(where: { $0.id == next.id }) else { return [] }
+        return list[max(0, index - count + 1)...index].reversed()
+    }
+
     func remove(_ key: SeriesKey) async {
         entries.removeAll { $0.id == key }
         await saveIndex()

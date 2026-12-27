@@ -5,17 +5,19 @@
 	objectVersion = 77;
 	objects = {
 		E60000000000000000000013 = {isa = PBXBuildFile; productRef = E60000000000000000000012; };
+		E6AAAAAAAAAAAAAAAAAAAAA1 = {isa = PBXBuildFile; productRef = E6AAAAAAAAAAAAAAAAAAAAA2; };
 		E60000000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Eggiku.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E60000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = Eggiku; sourceTree = "<group>"; };
 		E60000000000000000000002 = {isa = PBXGroup; children = (E60000000000000000000005, E60000000000000000000003); sourceTree = "<group>"; };
 		E60000000000000000000003 = {isa = PBXGroup; children = (E60000000000000000000004); name = Products; sourceTree = "<group>"; };
 		E60000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		E60000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (E60000000000000000000013); runOnlyForDeploymentPostprocessing = 0; };
+		E60000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (E60000000000000000000013, E6AAAAAAAAAAAAAAAAAAAAA1); runOnlyForDeploymentPostprocessing = 0; };
 		E60000000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		E60000000000000000000006 = {isa = PBXNativeTarget; buildConfigurationList = E6000000000000000000000E; buildPhases = (E60000000000000000000007, E60000000000000000000008, E60000000000000000000009); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (E60000000000000000000005); name = Eggiku; packageProductDependencies = (E60000000000000000000012); productName = Eggiku; productReference = E60000000000000000000004; productType = "com.apple.product-type.application"; };
+		E60000000000000000000006 = {isa = PBXNativeTarget; buildConfigurationList = E6000000000000000000000E; buildPhases = (E60000000000000000000007, E60000000000000000000008, E60000000000000000000009); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (E60000000000000000000005); name = Eggiku; packageProductDependencies = (E60000000000000000000012, E6AAAAAAAAAAAAAAAAAAAAA2); productName = Eggiku; productReference = E60000000000000000000004; productType = "com.apple.product-type.application"; };
 		E60000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2710; }; buildConfigurationList = E6000000000000000000000B; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = E60000000000000000000002; packageReferences = (E60000000000000000000011); preferredProjectObjectVersion = 77; productRefGroup = E60000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (E60000000000000000000006); };
 		E60000000000000000000011 = {isa = XCLocalSwiftPackageReference; relativePath = Packages/EggikuSources; };
 		E60000000000000000000012 = {isa = XCSwiftPackageProductDependency; productName = EggikuSourceAPI; };
+		E6AAAAAAAAAAAAAAAAAAAAA2 = {isa = XCSwiftPackageProductDependency; productName = EggikuMangaDex; };
 		E6000000000000000000000C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {

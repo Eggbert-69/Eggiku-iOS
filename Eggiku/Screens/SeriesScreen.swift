@@ -7,6 +7,7 @@ enum ChapterOrder: String, CaseIterable {
 
 struct SeriesScreen: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(DownloadStore.self) private var downloads
     @Environment(\.palette) private var palette
     @Environment(\.pose) private var pose
     @Environment(\.actions) private var actions
@@ -78,7 +79,12 @@ struct SeriesScreen: View {
                         }
                         .buttonStyle(SolidButtonStyle())
                         .disabled(record.next == nil)
-                        if !library.contains(series.key) {
+                        if library.contains(series.key) {
+                            GlassCircle(title: "Download next 5 chapters", symbol: "arrow.down.to.line", size: 48) {
+                                downloads.download(series, library.upcoming(series.key, count: 5))
+                            }
+                            .disabled(record.next == nil)
+                        } else {
                             GlassCircle(title: "Add to library", symbol: "plus", size: 48) { Task { await library.add(series) } }
                         }
                     }
@@ -151,15 +157,27 @@ struct SeriesScreen: View {
             HStack {
                 Text(chapter.label).font(.callout.weight(.semibold)).foregroundStyle(palette.ink)
                     .opacity(mark?.finished == true ? 0.72 : 1).lineLimit(1)
+                if downloads.state(series, chapter) == .saved {
+                    Image(systemName: "arrow.down.circle.fill").font(.footnote).foregroundStyle(palette.sub).accessibilityLabel("Downloaded")
+                }
                 Spacer(minLength: 12)
                 Text(status(chapter, mark, isNext)).font(.footnote).foregroundStyle(palette.sub)
             }
             .padding(.horizontal, 18).frame(minHeight: pose.kind == .folded ? 53 : 56).contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("Download", systemImage: "arrow.down.to.line") { downloads.download(series, [chapter]) }
+                .disabled(downloads.state(series, chapter) == .saved)
+        }
     }
 
     private func status(_ chapter: Chapter, _ mark: ReadMark?, _ isNext: Bool) -> String {
+        switch downloads.state(series, chapter) {
+        case .waiting: return "Waiting"
+        case .saving(let part): return "Saving \(part.formatted(.percent.precision(.fractionLength(0))))"
+        default: break
+        }
         if let mark, !mark.finished { return "Page \(mark.page + 1) of \(mark.pageCount)" }
         if isNext { return "Up next" }
         if let mark { return "Read \(mark.updatedAt.formatted(.dateTime.month(.abbreviated).day()))" }

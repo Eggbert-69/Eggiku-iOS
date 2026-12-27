@@ -1,3 +1,4 @@
+import EggikuSourceAPI
 import ImageIO
 import UIKit
 
@@ -17,17 +18,19 @@ actor ImageLoader {
         setup.urlCache = URLCache(memoryCapacity: 8 << 20, diskCapacity: 400 << 20, directory: .cachesDirectory.appending(path: "images"))
         setup.httpMaximumConnectionsPerHost = 4
         setup.waitsForConnectivity = false
+        setup.httpCookieStorage = nil
+        setup.httpAdditionalHeaders = ["User-Agent": "Eggiku/1.0"]
         session = URLSession(configuration: setup)
     }
 
     /// `width` is in pixels. The image is never made larger than the original.
-    func image(_ request: URLRequest, width: Int) async throws -> UIImage {
+    func image(_ request: URLRequest, width: Int, report: (@Sendable (ImageReport) async -> Void)? = nil) async throws -> UIImage {
         let key = "\(request.url?.absoluteString ?? "")#\(width)"
         if let hit = memory.object(forKey: key as NSString) { return hit }
         if let task = running[key] { return try await task.value }
         let session = session
         let task = Task.detached(priority: .userInitiated) {
-            let data = try await Self.data(request, session)
+            let data = try await Self.fetch(request, session, report: report)
             try Task.checkCancellation()
             return try Self.decode(data, width: width)
         }
@@ -41,14 +44,30 @@ actor ImageLoader {
 
     func clearMemory() { memory.removeAllObjects() }
 
-    private nonisolated static func data(_ request: URLRequest, _ session: URLSession) async throws -> Data {
+    nonisolated static func fetch(_ request: URLRequest, _ session: URLSession, report: (@Sendable (ImageReport) async -> Void)? = nil) async throws -> Data {
         guard let url = request.url else { throw URLError(.badURL) }
         #if DEBUG
         if url.scheme == DemoArt.scheme { return try DemoArt.data(for: url) }
         #endif
         if url.isFileURL { return try Data(contentsOf: url, options: .mappedIfSafe) }
-        let (data, response) = try await session.data(for: request)
-        if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 { throw Failure.badStatus(status) }
+        let start = ContinuousClock.now
+        func send(_ success: Bool, _ bytes: Int, _ response: URLResponse?) {
+            guard let report else { return }
+            let hit = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Cache")?.hasPrefix("HIT") == true
+            let time = start.duration(to: .now) / .milliseconds(1)
+            Task { await report(ImageReport(url: url, success: success, cached: hit, bytes: bytes, milliseconds: Int(time))) }
+        }
+        let (data, response): (Data, URLResponse)
+        do { (data, response) = try await session.data(for: request) } catch {
+            if (error as? URLError)?.code != .cancelled, !Task.isCancelled { send(false, 0, nil) }
+            throw error
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        // An error page can arrive looking like a success, so check that it's a picture.
+        let isPicture = CGImageSourceCreateWithData(data as CFData, nil).map { CGImageSourceGetCount($0) > 0 } ?? false
+        send(status == 200 && isPicture, data.count, response)
+        guard status == 200 else { throw Failure.badStatus(status) }
+        guard isPicture else { throw Failure.notAnImage }
         return data
     }
 

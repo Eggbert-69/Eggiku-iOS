@@ -58,7 +58,8 @@ struct NewScreen: View {
     private func row(_ item: NewChapter) -> some View {
         let folded = pose.kind == .folded
         let zoomID = "new-\(item.id)"
-        return Button { actions.read(item.series, item.chapter, zoomID) } label: {
+        return HStack(spacing: 0) {
+        Button { actions.read(item.series, item.chapter, zoomID) } label: {
             HStack(spacing: 14) {
                 CoverArt(url: item.series.coverURL).frame(width: folded ? 40 : 45, height: folded ? 58 : 65)
                     .clipShape(.rect(cornerRadius: 9)).zoomSource(zoomID, cornerRadius: 9)
@@ -68,8 +69,10 @@ struct NewScreen: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, 12).padding(.trailing, 14).frame(minHeight: folded ? 74 : 80).contentShape(.rect)
+            .padding(.leading, 12).frame(minHeight: folded ? 74 : 80).contentShape(.rect)
         }
         .buttonStyle(.plain)
+            DownloadButton(series: item.series, chapter: item.chapter).padding(.trailing, 14)
+        }
     }
 }

@@ -107,6 +107,16 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         if collection.bounds.size != laidOutSize { settle() }
     }
 
+    private func retry(_ index: Int) {
+        let generation = generation
+        Task {
+            await model.renewPages()
+            guard generation == self.generation else { return }
+            pages = model.pages
+            collection.reconfigureItems(at: [IndexPath(item: index, section: 0)])
+        }
+    }
+
     private func gotRatio(_ ratio: CGFloat, at index: Int, generation: Int) {
         guard generation == self.generation, layout.ratios.indices.contains(index), abs(layout.ratios[index] - ratio) > 0.001 else { return }
         guard mode == .scroll else { layout.setRatio(ratio, at: index); return }
@@ -128,9 +138,9 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "page", for: indexPath) as! PageCell
         let index = indexPath.item
         let generation = generation
-        cell.show(pages[index].request, number: index + 1, width: pixelWidth) { [weak self] ratio in
+        cell.show(pages[index].request, number: index + 1, width: pixelWidth, report: { [model] in await model.report($0) }, ratio: { [weak self] ratio in
             self?.gotRatio(ratio, at: index, generation: generation)
-        }
+        }, retry: { [weak self] in self?.retry(index) })
         return cell
     }
 
@@ -138,8 +148,8 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         for index in indexPaths.map(\.item) where prefetches[index] == nil && pages.indices.contains(index) {
             let request = pages[index].request
             let width = pixelWidth
-            prefetches[index] = Task { [weak self] in
-                _ = try? await ImageLoader.shared.image(request, width: width)
+            prefetches[index] = Task { [weak self, model] in
+                _ = try? await ImageLoader.shared.image(request, width: width, report: { await model.report($0) })
                 self?.prefetches[index] = nil
             }
         }
@@ -197,14 +207,16 @@ final class PageCell: UICollectionViewCell {
         retry.isHidden = true
     }
 
-    func show(_ request: URLRequest, number: Int, width: Int, ratio: @escaping (CGFloat) -> Void) {
+    func show(_ request: URLRequest, number: Int, width: Int, report: @escaping @Sendable (ImageReport) async -> Void,
+              ratio: @escaping (CGFloat) -> Void, retry again: @escaping () -> Void) {
         label.text = "\(number)"
         label.isHidden = false
+        retry.isHidden = true
         accessibilityLabel = "Page \(number)"
         task?.cancel()
         task = Task { [weak self] in
             do {
-                let image = try await ImageLoader.shared.image(request, width: width)
+                let image = try await ImageLoader.shared.image(request, width: width, report: report)
                 guard !Task.isCancelled, let self else { return }
                 ratio(image.size.height / max(1, image.size.width))
                 self.label.isHidden = true
@@ -218,7 +230,7 @@ final class PageCell: UICollectionViewCell {
                 self.retry.removeTarget(nil, action: nil, for: .allEvents)
                 self.retry.addAction(UIAction(identifier: .init("retry")) { [weak self] _ in
                     self?.retry.isHidden = true
-                    self?.show(request, number: number, width: width, ratio: ratio)
+                    again()
                 }, for: .touchUpInside)
             }
         }

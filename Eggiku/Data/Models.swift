@@ -52,11 +52,17 @@ nonisolated struct SeriesRecord: Codable, Sendable {
     var readable: [Chapter] {
         let usable = chapters.filter { $0.externalURL == nil }
         let counts = Dictionary(usable.map { ($0.groups.first ?? "", 1) }, uniquingKeysWith: +)
+        // Some series start again at chapter 1 in each volume.
+        var volumes: [String: Set<String>] = [:]
+        for chapter in usable {
+            if let number = chapter.number, let volume = chapter.volume { volumes["\(chapter.groups)|\(number)", default: []].insert(volume) }
+        }
+        let restarts = volumes.values.contains { $0.count > 1 }
         var seen: [String: Int] = [:]
         var result: [Chapter] = []
         for chapter in usable {
             guard let number = chapter.number else { result.append(chapter); continue }
-            let slot = "\(chapter.language)|\(number)"
+            let slot = "\(chapter.language)|\(restarts ? chapter.volume ?? "" : "")|\(number)"
             if let index = seen[slot] {
                 let current = result[index]
                 let currentScore = (marks[current.id] != nil ? 1_000_000 : 0) + (counts[current.groups.first ?? ""] ?? 0)

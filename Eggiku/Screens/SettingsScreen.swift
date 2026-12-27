@@ -5,6 +5,8 @@ struct SettingsScreen: View {
     @Environment(\.palette) private var palette
     @Environment(\.pose) private var pose
     @Environment(\.dismiss) private var dismiss
+    @Environment(DownloadStore.self) private var downloads
+    @State private var showsDownloads = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -35,17 +37,28 @@ struct SettingsScreen: View {
                         RowLine()
                         SettingRow(title: "App signing") { Text(Signing.status) }
                         RowLine()
-                        SettingRow(title: "Downloads") { Text("None") }
+                        Button { showsDownloads = true } label: {
+                            SettingRow(title: "Downloads") { Text(downloadSummary); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)) }
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
             .padding(.horizontal, pose.side).padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
+        .sheet(isPresented: $showsDownloads) { DownloadsScreen().modifier(Themed()) }
         .safeAreaInset(edge: .top, spacing: 0) {
             PageTitle(title: "Settings", symbol: "xmark", buttonTitle: "Close settings") { dismiss() }
                 .padding(.horizontal, pose.side).padding(.bottom, 8).padding(.top, pose.insets.top > 20 ? 0 : 20 - pose.insets.top)
         }
+    }
+
+    private var downloadSummary: String {
+        let count = downloads.saved.count
+        guard count > 0 else { return "None" }
+        return "\(count) \(count == 1 ? "chapter" : "chapters"), \(downloads.totalBytes.formatted(.byteCount(style: .file)))"
     }
 
     private var glass: some View {

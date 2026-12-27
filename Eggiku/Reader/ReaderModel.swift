@@ -25,13 +25,17 @@ final class ReaderModel {
     @ObservationIgnored private var reachedEnd = false
     @ObservationIgnored private var moved = false
     @ObservationIgnored private let library: LibraryStore
+    @ObservationIgnored private let downloads: DownloadStore
+    @ObservationIgnored private let savesNext: Bool
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
 
-    init(series: Series, chapter: Chapter, library: LibraryStore) {
+    init(series: Series, chapter: Chapter, library: LibraryStore, downloads: DownloadStore, savesNext: Bool) {
         self.series = series
         self.chapter = chapter
         self.library = library
+        self.downloads = downloads
+        self.savesNext = savesNext
     }
 
     func toggleControls() { withAnimation(Motion.quick) { showsControls.toggle() } }
@@ -52,8 +56,7 @@ final class ReaderModel {
             older = index + 1 < list.count ? list[index + 1] : nil
         }
         do {
-            guard let source = library.sources.source(series.sourceID) else { throw SourceError.notFound }
-            let set = try await source.pages(chapterID: chapter.id)
+            let set = try await pageSet(chapter)
             guard !Task.isCancelled else { return }
             guard !set.pages.isEmpty else { throw SourceError.noPages }
             let mark = record.marks[chapter.id]
@@ -66,6 +69,24 @@ final class ReaderModel {
             generation += 1
         } catch is CancellationError {
         } catch { if !Task.isCancelled { problem = error.plainMessage } }
+    }
+
+    /// A saved copy first, so reading works with no signal.
+    private func pageSet(_ chapter: Chapter) async throws -> PageSet {
+        if let saved = downloads.pages(series, chapter) { return saved }
+        guard let source = library.sources.source(series.sourceID) else { throw SourceError.notFound }
+        return try await source.pages(chapterID: chapter.id)
+    }
+
+    /// Page addresses run out, so a failed page asks for new ones. Your place doesn't change.
+    func renewPages() async {
+        let chapter = chapter
+        guard let set = try? await pageSet(chapter), chapter.id == self.chapter.id, set.pages.count == pages.count else { return }
+        pages = set.pages
+    }
+
+    func report(_ report: ImageReport) async {
+        await library.sources.source(series.sourceID)?.reportImage(report)
     }
 
     func open(_ next: Chapter) {
@@ -112,6 +133,11 @@ final class ReaderModel {
         moved = false
         let mark = ReadMark(page: place.page, offset: place.fraction, pageCount: pages.count, finished: reachedEnd)
         let chapter = chapter
-        return Task { await library.mark(mark, chapter: chapter, series: series) }
+        return Task {
+            await library.mark(mark, chapter: chapter, series: series)
+            if savesNext, library.contains(series.key) {
+                downloads.download(series, library.upcoming(series.key, count: 4), automatic: true)
+            }
+        }
     }
 }
