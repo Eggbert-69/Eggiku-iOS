@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, ci-retry, packages]
+    branches: [restore-check]
   workflow_dispatch:
 
 permissions:
@@ -60,7 +60,7 @@ jobs:
         shell: bash {0}
       - name: Keep the result
         if: always()
-        run: bash scripts/ci-note.sh ci-device build/device-short.log
+        run: bash scripts/ci-note.sh ci-restore-device build/device-short.log
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -93,6 +93,6 @@ jobs:
           exit $code
       - name: Keep the result
         if: always()
-        run: bash scripts/ci-note.sh ci-packages Packages/EggikuSources/short.log
+        run: bash scripts/ci-note.sh ci-restore-packages Packages/EggikuSources/short.log
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
