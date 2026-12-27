@@ -29,6 +29,9 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     private var known: Set<Int> = []
     private var laidOutSize = CGSize.zero
     private var isPlacing = false
+    /// Scrolling you asked for without a finger down, like tapping the status bar.
+    var isGuided = false
+    private var needsCorrection = false
     private var prefetches: [Int: Task<Void, Never>] = [:]
 
     init(model: ReaderModel) {
@@ -185,9 +188,33 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         // In Pages, a page counts once the swipe has landed on it.
         guard mode == .scroll, !isPlacing, collection.bounds.size == laidOutSize, !layout.frames.isEmpty else { return }
+        // After a size change iOS can adjust the position by itself. That isn't reading, so it's put back.
+        guard isMovedByYou else { return correct() }
         place = layout.place(at: scrollView.contentOffset, viewport: scrollView.bounds.size)
         model.moved(to: place, atEnd: isAtEnd)
     }
+
+    private var isMovedByYou: Bool {
+        collection.isTracking || collection.isDragging || collection.isDecelerating || isGuided || UIAccessibility.isVoiceOverRunning
+    }
+
+    private func correct() {
+        guard !needsCorrection else { return }
+        needsCorrection = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            needsCorrection = false
+            guard mode == .scroll, !isMovedByYou, layout.frames.indices.contains(place.page) else { return }
+            let wanted = layout.offset(for: place, in: layout.frames, viewport: collection.bounds.size, content: layout.collectionViewContentSize)
+            if abs(wanted.y - collection.contentOffset.y) > 0.5 { settle() }
+        }
+    }
+
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        isGuided = true
+        return true
+    }
+    func scrollViewDidScrollToTop(_ scrollView: UIScrollView) { isGuided = false }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { landed() }
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { landed() }

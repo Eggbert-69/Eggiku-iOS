@@ -52,7 +52,11 @@ private func makeStores() -> (LibraryStore, DownloadStore) {
         let limit = max(0, controller.collection.contentSize.height - controller.collection.bounds.height)
         return controller.collection.contentOffset.y - min(wanted, limit)
     }
-    func scroll(to y: CGFloat) { controller.collection.contentOffset.y = y }
+    func scroll(to y: CGFloat) {
+        controller.isGuided = true
+        controller.collection.contentOffset.y = y
+        controller.isGuided = false
+    }
 }
 
 @MainActor @Suite(.serialized) struct ReaderPlaceTests {
@@ -79,6 +83,16 @@ private func makeStores() -> (LibraryStore, DownloadStore) {
         await bench.resize(CGSize(width: 466, height: 4000))
         #expect(bench.controller.place == start)
         await bench.resize(Bench.folded)
+        #expect(bench.controller.place == start)
+        #expect(abs(bench.drift) < 1)
+    }
+
+    @Test func positionChangesYouDidNotMakeArePutBack() async throws {
+        let bench = try await Bench()
+        bench.scroll(to: 5230)
+        let start = bench.controller.place
+        bench.controller.collection.contentOffset.y = 900
+        await bench.update()
         #expect(bench.controller.place == start)
         #expect(abs(bench.drift) < 1)
     }
