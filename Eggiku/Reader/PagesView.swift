@@ -99,7 +99,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     }
 
     /// Lays out again and puts the same line of the same page back at the top.
-    private func settle() {
+    private func settle(checksLeft: Int = 3) {
         guard view.bounds.width > 0 else { return }
         isPlacing = true
         let kept = place
@@ -111,6 +111,8 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         isPlacing = false
         place = kept
         laidOutSize = collection.bounds.size
+        // iOS can still move things in its next layout pass, sometimes without saying so.
+        if checksLeft > 0 { correct(checksLeft: checksLeft - 1) }
     }
 
     override func viewDidLayoutSubviews() {
@@ -198,15 +200,16 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         collection.isTracking || collection.isDragging || collection.isDecelerating || isGuided || UIAccessibility.isVoiceOverRunning
     }
 
-    private func correct() {
+    private func correct(checksLeft: Int = 3) {
         guard !needsCorrection else { return }
         needsCorrection = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             needsCorrection = false
             guard mode == .scroll, !isMovedByYou, layout.frames.indices.contains(place.page) else { return }
+            collection.layoutIfNeeded()
             let wanted = layout.offset(for: place, in: layout.frames, viewport: collection.bounds.size, content: layout.collectionViewContentSize)
-            if abs(wanted.y - collection.contentOffset.y) > 0.5 { settle() }
+            if abs(wanted.y - collection.contentOffset.y) > 0.5 { settle(checksLeft: checksLeft) }
         }
     }
 

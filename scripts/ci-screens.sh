@@ -20,9 +20,4 @@ for screen in library series reader options new search settings; do
   open_app -demo $screen; sleep 5; shot folded-$screen 1
 done
 for color in grey red purple green; do open_app -demo library -glass $color; sleep 4; shot folded-library-$color 1; done
-# Try to reach the inner display without a hinge control.
-cfg() { xcrun simctl io "$ID" screenConfig "$@" >> $OUT/unfold.txt 2>&1; }
-cfg --display=1 power off; sleep 3; open_app -demo library; sleep 6; shot try-inner 3
-cfg --display=1 power on; sleep 2
-cfg --display=1 geometry 2007x2853@3; sleep 3; open_app -demo library; sleep 6; shot try-size 1
 exit 0

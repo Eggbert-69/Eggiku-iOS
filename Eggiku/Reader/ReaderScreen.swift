@@ -43,7 +43,7 @@ private struct ReaderContent: View {
             .overlay { status }
             .overlay(alignment: .top) { if model.showsControls { top.transition(slide(-1)) } }
             .overlay(alignment: .bottom) { if model.showsControls { bottom.transition(slide(1)) } }
-            .statusBarHidden(!model.showsControls)
+            .statusBarHidden(!model.showsControls || showsOptions)
             .persistentSystemOverlays(model.showsControls ? .automatic : .hidden)
             .sheet(isPresented: $showsOptions) { ReadingOptions(folded: pose.kind == .folded).modifier(Themed()) }
             .onAppear {
@@ -156,6 +156,7 @@ struct ReadingOptions: View {
         // Keeps Apple's glass, but in your color rather than the page's.
         .background(palette.panel.opacity(0.75).ignoresSafeArea())
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .statusBarHidden()
         .presentationDetents([.height(height)])
         .presentationBackgroundInteraction(.enabled)
         .onAppear {
