@@ -3,6 +3,20 @@ import EggikuSuwayomi
 import Foundation
 import Observation
 
+enum HomeProvider: String, CaseIterable {
+    case mangaDemon = "Manga Demon"
+    case oneManga = "1Manga.co"
+    case atsumaru = "Atsumaru"
+    case asuraScans = "Asura Scans"
+
+    func matches(in sources: [ServerSource]) -> [ServerSource] {
+        sources.filter {
+            !$0.isAdult && $0.language.lowercased() == "en" &&
+                $0.name.caseInsensitiveCompare(rawValue) == .orderedSame
+        }
+    }
+}
+
 /// Your Suwayomi server: who's signed in, and which of its sources you use.
 @Observable
 final class HomeServer {

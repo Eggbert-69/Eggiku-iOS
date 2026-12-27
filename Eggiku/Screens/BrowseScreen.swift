@@ -1,8 +1,11 @@
 import EggikuSourceAPI
+import EggikuSuwayomi
 import SwiftUI
 
 /// Your sources, what's popular and new on the main one, and a search across all of them.
 struct BrowseScreen: View {
+    @Environment(HomeServer.self) private var server
+    @State private var showServer = false
     @Environment(LibraryStore.self) private var library
     @Environment(\.palette) private var palette
     @Environment(\.pose) private var pose
@@ -45,6 +48,7 @@ struct BrowseScreen: View {
             }
             .padding(.horizontal, pose.side).padding(.bottom, 12).padding(.top, pose.insets.top > 20 ? 0 : 20 - pose.insets.top)
         }
+        .sheet(isPresented: $showServer) { HomeServerScreen() }
         .task(id: trimmed) { await search() }
         .task { if popular.isEmpty { await loadShelves() } }
         .refreshable { if trimmed.isEmpty { await loadShelves() } else { await search() } }
@@ -66,7 +70,41 @@ struct BrowseScreen: View {
             if all.count > fits { Group26 { sourceRows(all.dropFirst(fits)) } }
         }
         .frame(minHeight: pose.kind == .unfolded ? max(0, pose.lowerStart + 4 - top) : nil, alignment: .top)
+        homeSources
         shelves
+    }
+
+    @ViewBuilder private var homeSources: some View {
+        let remaining = HomeProvider.allCases.filter { provider in
+            !provider.matches(in: server.sources).contains { server.chosen.contains($0.id) }
+        }
+        if !remaining.isEmpty {
+            SectionTitle(title: "Home server")
+            Group26 {
+                ForEach(remaining, id: \.rawValue) { provider in
+                    if provider != remaining.first { RowLine() }
+                    let matches = provider.matches(in: server.sources)
+                    Button {
+                        if server.isSignedIn, matches.count == 1, let source = matches.first {
+                            server.choose(source, true)
+                        } else {
+                            showServer = true
+                        }
+                    } label: {
+                        SettingRow(title: "\(provider.rawValue)") {
+                            if !server.isSignedIn { Text("Sign in") }
+                            else if matches.isEmpty { Text("Unavailable") }
+                            else if matches.count > 1 { Text("Choose") }
+                            else { Text("Enable") }
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text("These sources need English extensions on your Suwayomi server. After installing one, tap its row and check for new sources.")
+                .font(.footnote).foregroundStyle(palette.sub)
+        }
     }
 
     private func sourceRows(_ sources: ArraySlice<any ComicSource>) -> some View {
