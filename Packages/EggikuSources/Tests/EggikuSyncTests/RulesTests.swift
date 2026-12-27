@@ -50,6 +50,5 @@ struct RulesTests {
     }
 }
 
-private extension SyncRules { }
 private func phone(_ page: Int, _ time: Double) -> SyncMark { phone(page, false, time) }
 private func shared(_ page: Int, _ time: Double) -> AndroidChapter { shared(page, false, time) }
