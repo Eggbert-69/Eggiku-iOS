@@ -6,9 +6,11 @@ struct PagesView: UIViewControllerRepresentable {
     var model: ReaderModel
     var margin: CGFloat
     var mode: ReadingMode
+    @Environment(\.palette) private var palette
 
     func makeUIViewController(context: Context) -> PagesController { PagesController(model: model) }
     func updateUIViewController(_ controller: PagesController, context: Context) {
+        controller.colorNext(panel: UIColor(palette.panel), ink: UIColor(palette.ink))
         controller.apply(pages: model.pages, generation: model.generation, margin: margin, mode: mode, jump: model.jump)
     }
 }
@@ -33,7 +35,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     var isGuided = false
     private var prefetches: [Int: Task<Void, Never>] = [:]
     /// Shown at the end of a chapter. Tap it, or keep pulling, to go on.
-    let nextButton = UIButton(configuration: .glass())
+    let nextButton = UIButton(configuration: .filled())
     private let bump = UIImpactFeedbackGenerator(style: .medium)
     private var isPulled = false
     static let maxZoom: CGFloat = 4
@@ -71,7 +73,8 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         collection.addGestureRecognizer(pinch)
         // Zoomed in, a straight swipe stays straight.
         collection.isDirectionalLockEnabled = true
-        nextButton.overrideUserInterfaceStyle = .dark
+        nextButton.configuration?.cornerStyle = .capsule
+        nextButton.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 22, bottom: 12, trailing: 22)
         nextButton.isHidden = true
         nextButton.addAction(UIAction { [weak self] _ in self?.openNext() }, for: .touchUpInside)
         view.addSubview(nextButton)
@@ -215,6 +218,17 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
 
     // MARK: Next chapter
 
+    /// Matches the reader's other controls, and stays readable over a white page.
+    func colorNext(panel: UIColor, ink: UIColor) {
+        nextButton.configuration?.background.backgroundColor = panel.withAlphaComponent(0.94)
+        nextButton.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { old in
+            var new = old
+            new.font = UIFont.preferredFont(forTextStyle: .headline)
+            new.foregroundColor = ink
+            return new
+        }
+    }
+
     /// How far past the end you've pulled.
     private var pull: CGFloat {
         guard mode == .pages else { return collection.contentOffset.y + collection.bounds.height - collection.contentSize.height }
@@ -290,7 +304,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         let size = collection.bounds.size
         let old = layout.makeFrames(for: size).0
         changes.forEach { layout.setRatio($0.value, at: $0.key) }
-        guard mode == .scroll else { return }
+        guard mode == .scroll else { return checkEnd() }
         guard isMoving, old.indices.contains(place.page) else {
             settle()
             return checkEnd()
