@@ -113,7 +113,7 @@ struct SeriesTile: View {
                 Text(series.title).font(.footnote.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(2, reservesSpace: true)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tapOnly)
         .contextMenu { SeriesMenu(series: series, library: library, downloads: downloads) { actions.read(series, $0, zoomID) } }
     }
 }

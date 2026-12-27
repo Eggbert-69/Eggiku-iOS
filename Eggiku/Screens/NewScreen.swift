@@ -85,7 +85,7 @@ struct NewScreen: View {
             }
             .padding(.leading, 12).frame(minHeight: rowHeight).contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tapOnly)
         .contextMenu {
             Button("Open series", systemImage: "books.vertical") { actions.open(item.series, zoomID) }
             Button("Mark as read", systemImage: "checkmark.circle") { Task { await library.setRead(true, [item.chapter], series: item.series) } }

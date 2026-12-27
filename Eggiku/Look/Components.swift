@@ -225,7 +225,7 @@ struct CoverTile: View {
                 Text("\(entry.left) left").font(.caption).foregroundStyle(palette.sub)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tapOnly)
         .contextMenu { SeriesMenu(series: entry.series, library: library, downloads: downloads) { actions.read(entry.series, $0, zoomID) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(entry.series.title), \(entry.left) left")

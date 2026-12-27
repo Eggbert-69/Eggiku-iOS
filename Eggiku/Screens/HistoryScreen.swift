@@ -92,7 +92,7 @@ struct HistoryScreen: View {
                 }
                 .padding(.leading, 12).frame(minHeight: rowHeight).contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tapOnly)
             if let next {
                 Button { actions.read(item.series, next, zoomID) } label: {
                     Text(item.finished ? "Next" : "Resume").font(.footnote.weight(.semibold)).foregroundStyle(palette.buttonInk)
