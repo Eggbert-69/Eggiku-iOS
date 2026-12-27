@@ -26,7 +26,8 @@ private func empty(_ folder: URL = temporary()) -> LibraryStore { LibraryStore(f
         let file = temporary()
         try await first.makeBackup().data().write(to: file)
         let folder = temporary(), second = empty(folder)
-        #expect(await second.restore(try await LibraryBackup.read(file)))
+        let backup = try await LibraryBackup.read(file)
+        #expect(await second.restore(backup))
         // Read back from disk, the way the next launch would.
         let reopened = empty(folder)
         await reopened.load()

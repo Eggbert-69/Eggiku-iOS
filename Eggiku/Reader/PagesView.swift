@@ -158,7 +158,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         case .began:
             model.hideControls()
             collection.isScrollEnabled = false
-            pinch = spot(at: point)
+            pinch = self.spot(at: point)
         case .changed:
             guard let pinch, gesture.numberOfTouches > 1 else { return }
             setZoom(pinch.zoom * gesture.scale, keeping: pinch, under: point)
@@ -166,7 +166,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
             collection.isScrollEnabled = true
             pinch = nil
             // Almost all the way out counts as all the way out.
-            if layout.zoom < 1.05, let spot = spot(at: point) { setZoom(1, keeping: spot, under: point) }
+            if layout.zoom < 1.05, let spot = self.spot(at: point) { setZoom(1, keeping: spot, under: point) }
         }
     }
 
@@ -177,7 +177,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
             return cell.toggleZoom(at: gesture.location(in: cell))
         }
         let point = gesture.location(in: view)
-        guard let spot = spot(at: point) else { return }
+        guard let spot = self.spot(at: point) else { return }
         model.hideControls()
         let change = { self.setZoom(self.layout.zoom > 1.01 ? 1 : 2, keeping: spot, under: point) }
         if UIAccessibility.isReduceMotionEnabled { change() } else {
