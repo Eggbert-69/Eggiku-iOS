@@ -192,9 +192,9 @@ struct RestoreScreen: View {
                 Toggle(isOn: Binding(get: { restore.picked.contains(title.id) }, set: { restore.pick([title.id], $0) })) {
                     Text(title.title)
                     switch restore.results[title.id] {
-                    case nil: Text("\(title.readCount) of \(title.chapters.count) chapters read")
+                    case nil: Text("\(title.catalog.name) · \(title.readCount) of \(title.chapters.count) chapters read")
                     case .waiting: Text("Waiting")
-                    case .working: Text("Checking with MangaDex")
+                    case .working: Text("Checking with \(title.catalog.name)")
                     case .restored: Text("Restored")
                     case .skipped(let reason): Text("Skipped: \(reason)")
                     }
@@ -205,19 +205,19 @@ struct RestoreScreen: View {
             if choices.titles.isEmpty { Text("Nothing here could be matched safely.").foregroundStyle(.secondary) }
         } header: {
             HStack {
-                Text("\(choices.titles.count) matched on MangaDex")
+                Text("\(choices.titles.count) from supported sources")
                 Spacer()
                 if !open.isEmpty { Button(allPicked ? "Select none" : "Select all") { restore.pick(open, !allPicked) }.disabled(restore.isRestoring) }
             }
         } footer: {
-            Text("Each is checked with MangaDex, and adult or unrated series are skipped.")
+            Text("Each title is checked with its original source. Adult and unrated titles are skipped.")
         }
     }
 
     private func skipped(_ choices: BackupChoices) -> some View {
         Section("Left out") {
             LabeledContent("Source has no name", value: choices.unnamedSource, format: .number)
-            LabeledContent("Other sources", value: choices.otherSource, format: .number)
+            LabeledContent("Unsupported sources", value: choices.otherSource, format: .number)
             LabeledContent("Adult", value: choices.adult, format: .number)
             LabeledContent("Not in your library", value: choices.notInLibrary, format: .number)
             LabeledContent("Couldn't be read", value: choices.unreadable, format: .number)

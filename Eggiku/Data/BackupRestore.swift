@@ -57,43 +57,109 @@ final class BackupRestore {
     }
 
     func restorePicked(into library: LibraryStore) async {
-        guard !isRestoring, let choices, let source = library.sources.source(SafeSeries.sourceID) else { return }
+        guard !isRestoring, let choices else { return }
         isRestoring = true
         defer { isRestoring = false }
         let titles = choices.titles.filter { picked.contains($0.id) && results[$0.id] != .restored }
         for title in titles { results[title.id] = .waiting }
+        for catalog in AndroidCatalog.allCases {
+            let batch = titles.filter { $0.catalog == catalog }
+            guard !batch.isEmpty else { continue }
+            guard let source = library.sources.source(catalog.sourceID) else {
+                for title in batch { results[title.id] = .skipped("Source unavailable") }
+                continue
+            }
+            if catalog == .mangaDex {
+                await restoreDex(batch, from: source, into: library)
+            } else if let direct = source as? DirectSource {
+                await restoreDirect(batch, from: direct, into: library)
+            } else {
+                for title in batch { results[title.id] = .skipped("Source unavailable") }
+            }
+        }
+    }
+
+    private func restoreDex(_ titles: [BackupChoices.Title], from source: any ComicSource, into library: LibraryStore) async {
         for start in stride(from: 0, to: titles.count, by: 100) {
             let group = titles[start..<min(start + 100, titles.count)]
             for title in group { results[title.id] = .working }
             let found: [String: Series]
-            do { found = Dictionary(try await source.series(ids: group.map(\.id)).map { ($0.id, $0) }) { first, _ in first } } catch {
-                // The rest would fail too. They stay picked, so tapping Restore again carries on from here.
+            do { found = Dictionary(try await source.series(ids: group.map(\.seriesID)).map { ($0.id, $0) }) { first, _ in first } } catch {
                 for title in titles[start...] { results[title.id] = .skipped(error.plainMessage) }
                 return
             }
             var arrivals: [LibraryStore.Arrival] = []
             for title in group {
-                if let series = found[title.id], SafeSeries.isSafe(series) {
+                if let series = found[title.seriesID], SafeSeries.isSafe(series) {
                     arrivals.append(LibraryStore.Arrival(series: series, marks: Self.marks(title), categories: title.categories, lastRead: title.history.values.max()))
                 } else {
-                    results[title.id] = .skipped(found[title.id] == nil ? "No longer on MangaDex" : "Not confirmed safe")
+                    results[title.id] = .skipped(found[title.seriesID] == nil ? "No longer on MangaDex" : "Not confirmed safe")
                     picked.remove(title.id)
                 }
             }
             let saved = await library.restore(arrivals)
             for arrival in arrivals {
-                let done = saved.contains(arrival.series.key)
-                results[arrival.series.id] = done ? .restored : .skipped("Couldn't be saved")
-                if done { picked.remove(arrival.series.id) }
+                finish(arrival.series.id, saved.contains(arrival.series.key))
             }
         }
     }
 
-    static func marks(_ title: BackupChoices.Title) -> [String: ReadMark] {
+    private func finish(_ id: String, _ saved: Bool) {
+        results[id] = saved ? .restored : .skipped("Couldn't be saved")
+        if saved { picked.remove(id) }
+    }
+
+    private func restoreDirect(_ titles: [BackupChoices.Title], from source: DirectSource, into library: LibraryStore) async {
+        for (index, title) in titles.enumerated() {
+            results[title.id] = .working
+            do {
+                try Task.checkCancellation()
+                let series = try await source.restoreSeries(title)
+                guard let series else {
+                    results[title.id] = .skipped("Not confirmed safe")
+                    picked.remove(title.id)
+                    continue
+                }
+                // Old Atsumaru used the series slug and chapter number instead of stable chapter IDs.
+                var chapters: [Chapter] = []
+                if title.legacySlug != nil && title.chapters.contains(where: \.hasProgress) {
+                    chapters = try await source.chapters(seriesID: series.id)
+                }
+                let arrival = LibraryStore.Arrival(series: series, marks: Self.marks(title, chapters: chapters),
+                                                   categories: title.categories, lastRead: title.history.values.max(),
+                                                   chapters: chapters)
+                let saved = await library.restore([arrival])
+                finish(title.id, saved.contains(series.key))
+            } catch {
+                results[title.id] = .skipped(error.plainMessage)
+                if let failure = error as? SourceError, failure == .notFound {
+                    picked.remove(title.id)
+                    continue
+                }
+                // One blocked catalog must not prevent other sources from restoring.
+                if let failure = error as? SourceError, failure == .badResponse { continue }
+                for remaining in titles.dropFirst(index + 1) { results[remaining.id] = .skipped("Try this source again later") }
+                return
+            }
+        }
+    }
+
+    static func marks(_ title: BackupChoices.Title, chapters: [Chapter] = []) -> [String: ReadMark] {
+        let numbers = Dictionary(grouping: chapters.filter { $0.seriesID == title.seriesID }, by: { $0.number ?? "" })
         var marks: [String: ReadMark] = [:]
         for chapter in title.chapters where chapter.hasProgress {
-            guard let id = AndroidMangaDex.chapterID(chapter.url) else { continue }
+            let id: String
+            if let exact = title.catalog.chapterID(chapter.url, seriesID: title.seriesID) {
+                id = exact
+            } else if let slug = title.legacySlug {
+                let parts = chapter.url.split(separator: "/")
+                guard parts.count == 2, String(parts[0]) == slug,
+                      let matches = numbers[String(parts[1])], matches.count == 1,
+                      let match = matches.first else { continue }
+                id = match.id
+            } else { continue }
             let read = min(.now, max(Date(timeIntervalSince1970: 0), title.history[chapter.url] ?? chapter.changedAt))
+            if let old = marks[id], old.finished || (!chapter.read && old.updatedAt >= read) { continue }
             marks[id] = ReadMark(page: chapter.read ? 0 : chapter.lastPageRead, finished: chapter.read, updatedAt: read)
         }
         return marks

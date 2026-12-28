@@ -141,7 +141,10 @@ public enum AdultTags {
 /// What a backup offers. Only titles that could be positively matched are listed. Nothing is guessed.
 public struct BackupChoices: Sendable {
     public struct Title: Sendable, Identifiable, Hashable {
-        /// The MangaDex ID.
+        /// Keep old MangaDex selection keys stable. All other keys include their source.
+        public var catalog: AndroidCatalog
+        public var seriesID: String
+        public var legacySlug: String?
         public var id: String
         public var title: String
         public var categories: [String]
@@ -163,10 +166,16 @@ public struct BackupChoices: Sendable {
             let source = (backup.sourceNames[title.source] ?? "").trimmingCharacters(in: .whitespaces)
             if !title.favorite { notInLibrary += 1
             } else if source.isEmpty { unnamedSource += 1
-            } else if title.source != AndroidMangaDex.source || !source.lowercased().hasPrefix("mangadex") { otherSource += 1
+            } else if AndroidCatalog(source: title.source, label: source) == nil { otherSource += 1
             } else if AdultTags.found(in: title.genres) { adult += 1
-            } else if let id = AndroidMangaDex.seriesID(title.url), !title.title.isEmpty, seen.insert(id).inserted {
-                titles.append(Title(id: id, title: title.title, categories: title.categories.compactMap { backup.categories[$0] },
+            } else if let catalog = AndroidCatalog(source: title.source, label: source),
+                      let key = catalog.seriesID(title.url), !title.title.isEmpty {
+                let id = catalog == .mangaDex ? key : "\(catalog.rawValue)|\(key)"
+                guard seen.insert(id).inserted else { unreadable += 1; continue }
+                let path = title.url.split(separator: "/")
+                let slug = catalog == .atsumaru && path.count == 3 ? String(path[2]) : nil
+                titles.append(Title(catalog: catalog, seriesID: key, legacySlug: slug, id: id, title: title.title,
+                                    categories: title.categories.compactMap { backup.categories[$0] },
                                     chapters: title.chapters, history: title.history))
             } else { unreadable += 1 }
         }

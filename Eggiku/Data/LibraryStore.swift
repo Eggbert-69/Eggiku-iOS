@@ -295,6 +295,7 @@ final class LibraryStore {
         for arrival in arrivals {
             let key = arrival.series.key
             var record = await record(for: arrival.series)
+            if record.chapters.isEmpty { record.chapters = arrival.chapters }
             for (id, mark) in arrival.marks {
                 if let old = record.marks[id], old.finished || old.updatedAt >= mark.updatedAt { continue }
                 record.marks[id] = mark
@@ -317,6 +318,7 @@ final class LibraryStore {
         var marks: [String: ReadMark]
         var categories: [String]
         var lastRead: Date?
+        var chapters: [Chapter] = []
     }
 
     /// Everything needed to rebuild the library. Stops if any of it can't be read, rather than leaving something out.

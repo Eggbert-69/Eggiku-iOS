@@ -83,11 +83,22 @@ nonisolated extension DirectSource {
     }
 
     func htmlSeries(_ key: String) async throws -> Series {
+        guard let result = try await htmlSeries(key, requireRating: false) else { throw SourceError.blocked }
+        return result
+    }
+
+    func htmlSeries(_ key: String, requireRating: Bool) async throws -> Series? {
         let body = try await detail(key)
         let tags = matches("(<meta\\b[^>]+>)", in: body)
         func meta(_ name: String) -> String? {
             guard let tag = tags.first(where: { $0.contains("og:" + name + "\"") }) else { return nil }
             return attribute("content", in: tag)
+        }
+        if requireRating {
+            let ratings = tags.filter { attribute("name", in: $0)?.lowercased() == "rating" }
+            guard !ratings.isEmpty, ratings.allSatisfy({ tag in
+                ["general", "safe", "suggestive"].contains(attribute("content", in: tag)?.lowercased() ?? "")
+            }) else { return nil }
         }
         guard let title = meta("title"), !title.isEmpty else { throw SourceError.badResponse }
         return book(key, title: title, cover: meta("image"), summary: meta("description"))

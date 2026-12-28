@@ -3,7 +3,7 @@ import EggikuMangaDex
 import EggikuSourceAPI
 import Foundation
 
-/// The one rule for what may be restored or synced: a MangaDex series whose rating MangaDex itself confirms.
+/// MangaDex restore and sync require a rating confirmed by MangaDex.
 /// Anything unrated counts as adult.
 enum SafeSeries {
     static let sourceID = "mangadex"
