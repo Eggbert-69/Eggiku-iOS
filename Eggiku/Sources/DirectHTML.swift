@@ -78,7 +78,15 @@ nonisolated extension DirectSource {
 
     private func detail(_ key: String, restoring: Bool = false) async throws -> String {
         let body = try await html("/manga/" + key)
-        let genres = matches(#"/(?:genre|tag)/([^/?#"'<> ]+)"#, in: body).map { $0.removingPercentEncoding ?? $0 }
+        var genres = matches(#"/(?:genre|tag)/([^/?#"'<> ]+)"#, in: body).map { $0.removingPercentEncoding ?? $0 }
+        if demon {
+            // Manga Demon also lists genres as plain text, without genre links.
+            for list in matches(#"(?s)<div\b[^>]*class\s*=\s*["'][^"']*\bgenres-list\b[^"']*["'][^>]*>(.*?)</div>"#, in: body) {
+                for item in matches(#"(?s)<li\b[^>]*>(.*?)</li>"#, in: list) {
+                    genres.append(clean(item.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)))
+                }
+            }
+        }
         if AdultTags.found(in: genres) {
             if restoring { throw RestoreCheck.adult }
             throw SourceError.blocked
@@ -95,7 +103,7 @@ nonisolated extension DirectSource {
         let body = try await detail(key, restoring: restoring)
         let tags = matches("(<meta\\b[^>]+>)", in: body)
         func meta(_ name: String) -> String? {
-            guard let tag = tags.first(where: { $0.contains("og:" + name + "\"") }) else { return nil }
+            guard let tag = tags.first(where: { attribute("property", in: $0)?.lowercased() == "og:" + name }) else { return nil }
             return attribute("content", in: tag)
         }
         var rated = false
@@ -111,7 +119,14 @@ nonisolated extension DirectSource {
                 }
             }
         }
-        guard let title = meta("title"), !title.isEmpty else { throw SourceError.badResponse }
+        guard var title = meta("title"), !title.isEmpty else { throw SourceError.badResponse }
+        if !demon {
+            for suffix in [" - 1Manga.co", " - 1Manga"] where title.hasSuffix(suffix) {
+                title.removeLast(suffix.count)
+                break
+            }
+            guard !title.isEmpty else { throw SourceError.badResponse }
+        }
         return (book(key, title: title, cover: meta("image"), summary: meta("description")), rated)
     }
 

@@ -19,7 +19,16 @@ public enum AndroidCatalog: Int64, Sendable, CaseIterable {
     }
 
     init?(source: Int64, label: String) {
-        guard let catalog = Self(rawValue: source) else { return nil }
+        // Android extensions have shipped with multiple IDs. Keep the original
+        // canonical keys so a backup containing both versions restores only once.
+        let catalog: Self
+        switch source {
+        case 2_900_023_289_777_642_714: catalog = .mangaDemon
+        case 2_327_480_808_438_768_017: catalog = .atsumaru
+        default:
+            guard let known = Self(rawValue: source) else { return nil }
+            catalog = known
+        }
         let lower = label.lowercased()
         let expected = catalog.name.lowercased()
         // Android backups carry no NSFW flag. Only accept known source names and IDs together.
