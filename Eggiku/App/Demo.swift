@@ -16,7 +16,7 @@ enum Demo {
     static var isOn: Bool { screen != nil }
     /// The Library partway down.
     static var isScrolled: Bool { screen == "scrolled" }
-    static var tab: AppTab? { screen.flatMap(AppTab.init) }
+    static var tab: AppTab? { screen.flatMap { $0.contains("history") ? .history : AppTab($0) } }
 
     static func settings() -> AppSettings {
         let defaults = UserDefaults(suiteName: "demo")!
@@ -52,6 +52,7 @@ enum Demo {
 
     static func fill(_ library: LibraryStore) {
         library.fillDemo()
+        if screen == "emptyhistory" { Task { await library.clearHistory() } }
         guard argument("turn") != nil else { return }
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))

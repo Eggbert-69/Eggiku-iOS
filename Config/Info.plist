@@ -6,6 +6,8 @@
 	<array>
 		<string>app.eggiku.phone.check</string>
 	</array>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

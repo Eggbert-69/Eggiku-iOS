@@ -17,6 +17,7 @@ struct ReaderScreen: View {
         .onAppear {
             guard model == nil else { return }
             let model = ReaderModel(series: series, chapter: chapter, library: library, downloads: downloads, savesNext: settings.savesNext, deletesRead: settings.deletesRead)
+            model.idle = settings.idleSeconds
             self.model = model
             model.load()
         }
@@ -56,11 +57,12 @@ private struct ReaderContent: View {
                 if Demo.screen == "options" { Task { try? await Task.sleep(for: .seconds(1.5)); model.showsOptions = true } }
                 #endif
             }
+            .onChange(of: settings.idleSeconds) { _, seconds in model.idle = seconds }
             .onChange(of: settings.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onChange(of: phase) { _, phase in if phase == .active { model.resumeClock() } else { model.finishSaving(); model.pauseClock() } }
             .onDisappear {
                 UIApplication.shared.isIdleTimerDisabled = false
-                model.leave()
+                model.close()
             }
     }
 

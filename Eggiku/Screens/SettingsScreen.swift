@@ -6,7 +6,6 @@ struct SettingsScreen: View {
     @Environment(\.pose) private var pose
     @Environment(\.dismiss) private var dismiss
     @Environment(DownloadStore.self) private var downloads
-    @Environment(LibraryStore.self) private var library
     @Environment(HomeServer.self) private var server
     @Environment(SyncStore.self) private var sync
     @Environment(ChapterAlerts.self) private var alerts
@@ -15,11 +14,11 @@ struct SettingsScreen: View {
     @State private var hidesRefusal = false
 
     /// Closes up slightly when Glass and Reading wouldn't otherwise end above the crease.
-    private var tight: Bool { pose.kind == .unfolded && pose.roomAboveCrease < 366 }
+    private var tight: Bool { pose.kind == .unfolded && pose.roomAboveCrease < 420 }
 
     var body: some View {
         @Bindable var settings = settings
-        let row: CGFloat = tight ? 48 : 54
+        let row: CGFloat = tight ? 44 : 54
         ScrollView {
             VStack(spacing: 12) {
                 VStack(spacing: 12) {
@@ -31,6 +30,14 @@ struct SettingsScreen: View {
                             RowLine()
                             SettingRow(title: "Side margins, unfolded", height: row) { MarginMenu(value: $settings.unfoldedMargin) }
                             RowLine()
+                            SettingRow(title: "Pause reading time after", height: row) {
+                                Menu {
+                                    Picker("Pause reading time after", selection: $settings.idleMinutes) {
+                                        ForEach([2, 5, 10, 0], id: \.self) { Text($0 == 0 ? "Off" : "\($0) minutes").tag($0) }
+                                    }
+                                } label: { Text(settings.idleMinutes == 0 ? "Off" : "\(settings.idleMinutes) minutes") }
+                            }
+                            RowLine()
                             SettingRow(title: "Keep screen on", height: row) {
                                 Toggle("Keep screen on", isOn: $settings.keepScreenOn).labelsHidden().tint(.green)
                             }
@@ -41,7 +48,7 @@ struct SettingsScreen: View {
                 VStack(spacing: 0) {
                     SectionTitle(title: "Home")
                     Group26 {
-                        link("Reading time", library.readingTime(days: 1) >= 60 ? "\(library.readingTime(days: 1).readingTime) today" : "", .time)
+                        link("Reading time", "", .time)
                         RowLine()
                         link("Home server", server.isSignedIn ? "Signed in" : "Not set up", .server)
                         RowLine()

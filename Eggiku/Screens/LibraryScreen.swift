@@ -53,14 +53,13 @@ struct LibraryScreen: View {
         } else {
             list = inside.filter { $0.id != card && (!unreadOnly || $0.left > 0) }
         }
-        let pace = order == .quickest ? library.secondsPerChapter() : nil
         return list.sorted { a, b in
             switch order {
             case .title: a.series.title.localizedStandardCompare(b.series.title) == .orderedAscending
             case .added: a.addedAt > b.addedAt
-            // Ones you've finished go last.
-            case .quickest where (a.left > 0) != (b.left > 0): a.left > 0
-            case .quickest where a.left > 0: library.catchUp(a, usual: pace) < library.catchUp(b, usual: pace)
+            // Ones you've finished, or never timed, go last.
+            case .quickest where (a.toFinish == nil) != (b.toFinish == nil): a.toFinish != nil
+            case .quickest where a.toFinish != nil: a.toFinish! < b.toFinish!
             case .unread where a.left != b.left: a.left > b.left
             default: (a.lastReadAt ?? a.addedAt) > (b.lastReadAt ?? b.addedAt)
             }

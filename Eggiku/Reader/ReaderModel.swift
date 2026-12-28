@@ -27,6 +27,16 @@ final class ReaderModel {
     @ObservationIgnored private(set) var place = PagePlace()
     @ObservationIgnored private var reachedEnd = false
     @ObservationIgnored private var clock = ReadClock()
+    /// This sitting, and the seconds in it from before the last pause.
+    @ObservationIgnored private var session: ReadSession?
+    @ObservationIgnored private var counted = 0.0
+    @ObservationIgnored private var pausedAt = Date.distantPast
+    @ObservationIgnored private var ticker: Task<Void, Never>?
+    /// Seconds without a touch before time stops counting. Nil never stops.
+    var idle: Double? {
+        get { clock.idle }
+        set { clock.idle = newValue }
+    }
     /// When you last moved. Cleared only once that move is safely saved.
     @ObservationIgnored private var movedAt: Date?
     @ObservationIgnored private let library: LibraryStore
@@ -96,7 +106,7 @@ final class ReaderModel {
             pages = set.pages
             joined = [chapter.id]
             generation += 1
-            clock.start()
+            startSession()
         } catch is CancellationError {
         } catch { if !Task.isCancelled { problem = error.plainMessage } }
     }
@@ -111,7 +121,7 @@ final class ReaderModel {
     /// You scrolled into a chapter that's already joined on. Nothing reloads.
     func flow(to next: Chapter, pages: [PageImage], place: PagePlace) {
         finishSaving()
-        pauseClock()
+        endSession()
         if reachedEnd { finished.append(chapter) }
         chapter = next
         self.pages = pages
@@ -121,7 +131,7 @@ final class ReaderModel {
         movedAt = .now
         (ready, upNext, failedAt) = (nil, nil, nil)
         findNeighbours()
-        clock.start()
+        startSession()
         saveSoon()
     }
 
@@ -157,7 +167,7 @@ final class ReaderModel {
 
     /// Saves your place. If you chose to, also deletes the downloads of chapters you've just read to the end.
     func leave() {
-        pauseClock()
+        endSession()
         let saving = finishSaving(), done = reachedEnd ? finished + [chapter] : finished
         finished = []
         guard deletesRead, !done.isEmpty else { return }
@@ -168,6 +178,12 @@ final class ReaderModel {
                 if let item = downloads.saved.first(where: { $0.series.key == series.key && $0.chapter.id == chapter.id }) { downloads.delete(item) }
             }
         }
+    }
+
+    /// The reader has gone. Anything still loading is dropped, so it can't start the clock again.
+    func close() {
+        loadTask?.cancel()
+        leave()
     }
 
     func open(_ next: Chapter) {
@@ -205,17 +221,65 @@ final class ReaderModel {
         saveSoon()
     }
 
-    /// You came back to the app with a chapter open.
-    func resumeClock() { if !pages.isEmpty, !clock.isRunning { clock.start() } }
+    // MARK: Reading time
 
-    /// Stops counting, and keeps the time for this chapter.
+    var isCounting: Bool { clock.isRunning }
+    var sitting: String? { session?.id }
+
+    private func startSession() {
+        endSession()
+        session = ReadSession(chapter: chapter.id, number: chapter.number, title: chapter.title, start: .now)
+        // Pages that arrive while you're in another app don't start anything until you're back.
+        guard UIApplication.shared.applicationState != .background else { return pausedAt = .now }
+        clock.start()
+        tick()
+    }
+
+    /// You came back to the app with a chapter open. After more than five minutes away it's a new sitting.
+    func resumeClock(_ now: Date = .now) {
+        guard !pages.isEmpty, !clock.isRunning else { return }
+        guard session != nil, now.timeIntervalSince(pausedAt) < 300 else { return startSession() }
+        clock.start()
+        tick()
+    }
+
+    /// The app isn't in front any more, so nothing counts until it's back.
     func pauseClock() {
-        let seconds = clock.stop(), chapter = chapter
-        guard seconds >= 1 else { return }
-        let time = UIApplication.shared.beginBackgroundTask()
+        guard clock.isRunning else { return }
+        counted += clock.stop()
+        pausedAt = .now
+        ticker?.cancel()
+        keepTime(done: true)
+    }
+
+    private func endSession() {
+        pauseClock()
+        (session, counted) = (nil, 0)
+    }
+
+    /// Saves every few seconds, so being closed suddenly loses almost nothing.
+    private func tick() {
+        ticker?.cancel()
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                self?.keepTime(done: false)
+            }
+        }
+    }
+
+    private func keepTime(done: Bool) {
+        guard var session else { return }
+        let seconds = counted + clock.seconds()
+        // Nothing new while you're away from the page.
+        guard done || seconds > session.seconds + 0.5 else { return }
+        session.seconds = seconds
+        self.session = session
+        let time = done ? UIApplication.shared.beginBackgroundTask() : .invalid
         Task {
-            await library.addTime(seconds, chapter: chapter, series: series)
-            UIApplication.shared.endBackgroundTask(time)
+            await library.keep(session, series: series, done: done)
+            if done { UIApplication.shared.endBackgroundTask(time) }
         }
     }
 

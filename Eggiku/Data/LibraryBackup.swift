@@ -10,6 +10,10 @@ nonisolated struct LibraryBackup: Codable, Sendable {
         var entry: LibraryEntry
         var record: SeriesRecord
     }
+    struct Log: Codable, Sendable {
+        var series: SeriesKey
+        var sessions: [ReadSession]
+    }
     enum Failure: Error { case damagedLibrary, notABackup, tooNew, tooLarge }
 
     static let kind = "eggiku-iphone-library"
@@ -23,16 +27,19 @@ nonisolated struct LibraryBackup: Codable, Sendable {
     var history: [HistoryItem]?
     /// In your order. Older backups don't have this.
     var categories: [String]?
-    var reading: [String: ReadingDay]?
+    /// Every sitting, including for series that aren't in the library.
+    var logs: [Log]?
+    var ratings: [String: Int]?
 
     func data() throws -> Data { try JSONEncoder().encode(self) }
 
-    init(items: [Item], news: [NewChapter], history: [HistoryItem], categories: [String]? = nil, reading: [String: ReadingDay]? = nil) {
+    init(items: [Item], news: [NewChapter], history: [HistoryItem], categories: [String]? = nil, logs: [Log]? = nil, ratings: [String: Int]? = nil) {
         self.items = items
         self.news = news
         self.history = history
         self.categories = categories
-        self.reading = reading
+        self.logs = logs
+        self.ratings = ratings
     }
 
     init(data: Data) throws {

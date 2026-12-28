@@ -9,7 +9,7 @@ import UIKit
 @MainActor @Suite(.serialized) struct InnerScreens {
     private static let portrait = CGSize(width: 669, height: 951)
 
-    @Test(arguments: ["library", "select", "search", "categories", "sort", "scrolled", "series", "about", "source", "reader", "end", "options", "new", "history", "browse", "settings"])
+    @Test(arguments: ["library", "select", "search", "categories", "sort", "scrolled", "series", "about", "source", "reader", "end", "options", "new", "history", "historylog", "historypage", "historyplain", "historylong", "historydone", "browse", "settings"])
     func open(screen: String) async throws { try await draw(screen, size: Self.portrait, name: "inner-\(screen)") }
 
     /// Every line in Settings that opens something.
@@ -19,9 +19,18 @@ import UIKit
         try await draw("settings-\(sheet)", size: CGSize(width: 466, height: 678), name: "folded-settings-\(sheet)")
     }
 
-    @Test(arguments: ["library", "scrolled", "series", "reader"])
+    @Test(arguments: ["library", "scrolled", "series", "reader", "historylog", "historypage"])
     func sideways(screen: String) async throws {
         try await draw(screen, size: CGSize(width: Self.portrait.height, height: Self.portrait.width), name: "wide-\(screen)")
+    }
+
+    /// The three History screens folded, in the two glass colors furthest apart.
+    @Test(arguments: [GlassColor.black, .grey])
+    func history(glass: GlassColor) async throws {
+        for screen in ["history", "historylog", "historypage", "historyplain", "historylong", "historydone", "emptyhistory"] {
+            try await draw(screen, size: CGSize(width: 466, height: 678), name: "folded-\(screen)-\(glass.rawValue)", glass: glass, folded: true)
+            if glass == .grey { try await draw(screen, size: Self.portrait, name: "inner-\(screen)-grey", glass: glass) }
+        }
     }
 
     @Test(arguments: [GlassColor.grey, .red, .purple, .green])
@@ -31,7 +40,7 @@ import UIKit
         }
     }
 
-    private func draw(_ screen: String, size: CGSize, name: String, glass: GlassColor = .black) async throws {
+    private func draw(_ screen: String, size: CGSize, name: String, glass: GlassColor = .black, folded: Bool = false) async throws {
         guard let folder = ProcessInfo.processInfo.environment["EGGIKU_SHOTS"] else { return }
         Demo.forced = screen
         Demo.forcedGlass = glass
@@ -43,12 +52,12 @@ import UIKit
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
-        window.traitOverrides.horizontalSizeClass = .regular
+        window.traitOverrides.horizontalSizeClass = folded ? .compact : .regular
         window.traitOverrides.verticalSizeClass = .regular
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        try await Task.sleep(for: .seconds(["options", "about", "end", "categories", "sort"].contains(screen) || screen.hasPrefix("settings-") ? 5 : 3.5))
+        try await Task.sleep(for: .seconds(["options", "about", "end", "categories", "sort"].contains(screen) || screen.hasPrefix("settings-") || screen.hasPrefix("history") ? 5 : 3.5))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in

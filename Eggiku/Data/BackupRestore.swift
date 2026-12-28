@@ -54,6 +54,7 @@ final class BackupRestore {
         picked = []
         results = [:]
         problem = nil
+        broughtCount = nil
         defer { isReading = false }
         do {
             let found = try await Self.read(url)
@@ -101,6 +102,36 @@ final class BackupRestore {
                 for title in batch { results[title.id] = .skipped("Source unavailable") }
             }
         }
+        await bringReading(choices, into: library)
+    }
+
+    /// How many series the last "reading times only" changed.
+    private(set) var broughtCount: Int?
+
+    /// Adds only times, dates and stars, for series that are already on this phone. Nothing is downloaded or added to the library.
+    func bringReadingOnly(into library: LibraryStore) async {
+        guard !isRestoring, let choices else { return }
+        isRestoring = true
+        defer { isRestoring = false }
+        broughtCount = await bringReading(choices, into: library)
+    }
+
+    @discardableResult
+    private func bringReading(_ choices: BackupChoices, into library: LibraryStore) async -> Int {
+        var count = 0
+        for title in choices.timed {
+            let key = SeriesKey(sourceID: title.catalog.sourceID, seriesID: title.seriesID)
+            let id = { title.catalog.chapterID($0, seriesID: title.seriesID) }
+            let sessions = ReadSession.fromAndroid(title.durations, chapters: title.chapters, history: title.history, id: id)
+            var visit: (chapter: Chapter, at: Date)?
+            for (url, date) in title.history where date.timeIntervalSince1970 > 0 && date > visit?.at ?? .distantPast {
+                guard let chapterID = id(url) else { continue }
+                let details = title.chapters.first { $0.url == url }
+                visit = (Chapter(id: chapterID, seriesID: title.seriesID, number: details?.number, title: details?.name), date)
+            }
+            if await library.bring(sessions, lastVisit: visit, rating: title.rating, to: key) { count += 1 }
+        }
+        return count
     }
 
     private func restoreDex(_ titles: [BackupChoices.Title], from source: any ComicSource, into library: LibraryStore) async {
@@ -115,7 +146,7 @@ final class BackupRestore {
             var arrivals: [LibraryStore.Arrival] = []
             for title in group {
                 if let series = found[title.seriesID], SafeSeries.isSafe(series) {
-                    arrivals.append(Self.arrival(title, series: series))
+                    arrivals.append(LibraryStore.Arrival(series: series, marks: Self.marks(title), categories: title.categories, lastRead: title.history.values.max()))
                 } else {
                     results[title.id] = .skipped(found[title.seriesID] == nil ? "No longer on MangaDex" : "Not confirmed safe")
                     picked.remove(title.id)
@@ -172,27 +203,6 @@ final class BackupRestore {
                 return
             }
         }
-    }
-
-    /// Everything a backup knows about one series: progress, time spent, and the chapter you opened last.
-    static func arrival(_ title: BackupChoices.Title, series: Series) -> LibraryStore.Arrival {
-        let marks = Self.marks(title)
-        var history: HistoryItem?, times: [String: Double] = [:]
-        let names = Dictionary(title.chapters.map { ($0.url, $0) }) { first, _ in first }
-        for (url, seconds) in title.durations {
-            if let id = title.catalog.chapterID(url, seriesID: title.seriesID) { times[id] = max(times[id] ?? 0, seconds) }
-        }
-        for (url, visit) in title.history where visit.timeIntervalSince1970 > 0 && visit <= .now && visit > history?.readAt ?? .distantPast {
-            guard let id = title.catalog.chapterID(url, seriesID: title.seriesID) else { continue }
-            let name = names[url]?.name ?? ""
-            let chapter = Chapter(id: id, seriesID: title.seriesID, title: name.isEmpty ? nil : name)
-            // Opened but not read any further still counts as a visit.
-            var mark = marks[id] ?? ReadMark()
-            mark.updatedAt = visit
-            history = HistoryItem(series: series, chapter: chapter, mark: mark)
-        }
-        return LibraryStore.Arrival(series: series, marks: marks, categories: title.categories,
-                                    lastRead: title.history.values.max().map { min($0, .now) }, history: history, times: times)
     }
 
     static func marks(_ title: BackupChoices.Title, chapters: [Chapter] = []) -> [String: ReadMark] {

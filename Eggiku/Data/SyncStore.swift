@@ -257,7 +257,8 @@ final class SyncStore {
                 places[chapterID] = SyncPlace(page: mark.page, finished: mark.finished)
             }
             agreed[id] = places
-            await library.takeTimes(Dictionary(title.durations.compactMap { url, seconds in AndroidMangaDex.chapterID(url).map { ($0, seconds) } }, uniquingKeysWith: max), key: entry.id)
+            // Only taken, never sent: Android adds up its own time, and this phone keeps its own apart.
+            await library.bring(ReadSession.fromAndroid(title.durations, chapters: title.chapters, history: title.history) { AndroidMangaDex.chapterID($0) }, lastVisit: nil, to: entry.id)
             if !changes.isEmpty { sending[key] = (title, changes) }
         }
 

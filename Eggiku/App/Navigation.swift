@@ -24,6 +24,8 @@ struct ScreenActions {
     var read: (Series, Chapter, String) -> Void = { _, _, _ in }
     var settings: () -> Void = {}
     var browse: (String, Shelf) -> Void = { _, _ in }
+    /// For a tab that opens something over itself.
+    var hideTabs: (Bool) -> Void = { _ in }
 }
 
 extension EnvironmentValues {
@@ -59,6 +61,7 @@ struct ScreenStack<Content: View>: View {
     @State private var path: [Route] = []
     @State private var reader: ReaderRoute?
     @State private var showsSettings = false
+    @State private var hidesTabs = false
     @ViewBuilder var content: Content
 
     private var actions: ScreenActions {
@@ -66,7 +69,8 @@ struct ScreenStack<Content: View>: View {
             open: { path.append(.series(SeriesRoute(series: $0, zoomID: $1))) },
             read: { reader = ReaderRoute(series: $0, chapter: $1, zoomID: $2) },
             settings: { showsSettings = true },
-            browse: { path.append(.source($0, $1)) })
+            browse: { path.append(.source($0, $1)) },
+            hideTabs: { hidesTabs = $0 })
     }
 
     var body: some View {
@@ -75,7 +79,7 @@ struct ScreenStack<Content: View>: View {
                 .background { Backdrop() }
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 // Follows the path, so the tab bar starts back as soon as the return begins.
-                .toolbarVisibility(path.isEmpty ? .visible : .hidden, for: .tabBar)
+                .toolbarVisibility(path.isEmpty && !hidesTabs ? .visible : .hidden, for: .tabBar)
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .series(let route):

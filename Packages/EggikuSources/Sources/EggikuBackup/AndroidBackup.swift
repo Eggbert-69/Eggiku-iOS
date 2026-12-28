@@ -7,6 +7,8 @@ public struct AndroidChapter: Sendable, Hashable {
     public var lastPageRead = 0
     public var changedAt = Date.distantPast
     public var version: Int64 = 0
+    /// Nil when Android couldn't work one out.
+    public var number: String?
 }
 
 public struct AndroidTitle: Sendable, Hashable {
@@ -25,6 +27,8 @@ public struct AndroidTitle: Sendable, Hashable {
     public var history: [String: Date] = [:]
     /// Seconds spent reading each chapter, by chapter address.
     public var durations: [String: Double] = [:]
+    /// Your own 1 to 5 stars. 0 is none.
+    public var rating = 0
 
     public var key: String { "\(source)|\(url)" }
 }
@@ -100,6 +104,7 @@ extension AndroidTitle {
                 if spent >= 1000, spent < 2_678_400_000 { durations[url] = Double(spent) / 1000 }
             case 106: lastModified = field.int
             case 109: version = field.int
+            case 1102: rating = (1...5).contains(field.int) ? Int(field.int) : 0
             default: break
             }
         }
@@ -114,6 +119,9 @@ extension AndroidChapter {
             case 2: name = field.text
             case 4: read = field.value != 0
             case 6: lastPageRead = max(0, Int(field.int))
+            case 9:
+                let value = Float(bitPattern: UInt32(truncatingIfNeeded: field.value))
+                if value.isFinite, value >= 0, value < 100_000 { number = value == value.rounded() ? "\(Int(value))" : "\(value)" }
             case 11: changedAt = date(field.int)
             case 12: version = field.int
             default: break
@@ -162,6 +170,7 @@ public struct BackupChoices: Sendable {
         public var chapters: [AndroidChapter]
         public var history: [String: Date]
         public var durations: [String: Double] = [:]
+        public var rating = 0
         public var readCount: Int { chapters.count(where: \.read) }
     }
 
@@ -173,6 +182,8 @@ public struct BackupChoices: Sendable {
     }
 
     public private(set) var titles: [Title] = []
+    /// Everything with reading times, dates or stars, in the Android library or not. For series that are already on this phone.
+    public private(set) var timed: [Title] = []
     /// Every category in the backup, in its order, including ones nothing here belongs to.
     public private(set) var categories: [String] = []
     /// Most series first.
@@ -189,6 +200,11 @@ public struct BackupChoices: Sendable {
         var seen = Set<String>()
         for title in backup.titles {
             let source = (backup.sourceNames[title.source] ?? "").trimmingCharacters(in: .whitespaces)
+            if !title.history.isEmpty || !title.durations.isEmpty || title.rating > 0,
+               let catalog = AndroidCatalog(source: title.source, label: source), let key = catalog.seriesID(title.url) {
+                timed.append(Title(catalog: catalog, seriesID: key, id: "\(catalog.rawValue)|\(key)", title: title.title, categories: [],
+                                   chapters: title.chapters, history: title.history, durations: title.durations, rating: title.rating))
+            }
             if !title.favorite { notInLibrary += 1
             } else if source.isEmpty { unnamedSource += 1
             } else if AndroidCatalog(source: title.source, label: source) == nil {
@@ -203,7 +219,7 @@ public struct BackupChoices: Sendable {
                 let slug = catalog == .atsumaru && path.count == 3 ? String(path[2]) : nil
                 titles.append(Title(catalog: catalog, seriesID: key, legacySlug: slug, id: id, title: title.title,
                                     categories: title.categories.compactMap { backup.categories[$0] },
-                                    chapters: title.chapters, history: title.history, durations: title.durations))
+                                    chapters: title.chapters, history: title.history, durations: title.durations, rating: title.rating))
             } else { unreadable += 1 }
         }
         missingSources = missing.values.sorted { ($1.count, $0.name, $0.id) < ($0.count, $1.name, $1.id) }

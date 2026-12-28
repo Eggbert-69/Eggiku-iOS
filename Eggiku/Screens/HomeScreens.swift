@@ -157,10 +157,21 @@ struct RestoreScreen: View {
                 Section {
                     Button { picksFile = true } label: { WorkingLabel("Choose backup", isWorking: restore.isReading) }.disabled(restore.isReading || restore.isRestoring)
                 } footer: {
-                    Text("Choose a backup made by Eggiku for Android. It brings your series, categories, progress, reading times and the last chapter you opened in each. Settings and downloads aren't restored, and the file isn't changed.")
+                    Text("Choose a backup made by Eggiku for Android. It brings your series, categories, progress, reading times and star ratings. Settings and downloads aren't restored, and the file isn't changed.")
                 }
                 if let problem = restore.problem { Section { Label(problem, systemImage: "exclamationmark.triangle") } }
                 if !restore.results.isEmpty { progress }
+                if let choices = restore.choices, !choices.timed.isEmpty {
+                    Section {
+                        Button { Task { await restore.bringReadingOnly(into: library) } } label: { WorkingLabel("Only bring in reading times", isWorking: false) }
+                            .disabled(restore.isRestoring)
+                        if let count = restore.broughtCount {
+                            Label(count == 0 ? "Nothing new to add" : "Added to \(count) series", systemImage: "checkmark.circle")
+                        }
+                    } footer: {
+                        Text("For series already on this iPhone. Adds times, dates and your star ratings from Android, and changes nothing else. Doing it twice doesn't add them again.")
+                    }
+                }
                 if let choices = restore.choices { list(choices); skipped(choices) }
             }
             .searchable(text: $filter, prompt: "Find a series")

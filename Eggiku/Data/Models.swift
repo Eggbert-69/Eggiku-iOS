@@ -48,11 +48,13 @@ nonisolated struct LibraryEntry: Codable, Hashable, Identifiable, Sendable {
     var nextLabel: String?
     /// Seconds spent reading it. Missing until it's been timed.
     var seconds: Double?
-    /// Your usual seconds per chapter here, once at least five have been timed.
+    /// Your usual seconds per chapter here, leaving out any you slept through.
     var pace: Double?
 
     var id: SeriesKey { series.key }
     var left: Int { max(0, total - read) }
+    /// Seconds to read what's left. Nil when there's nothing left, or no pace to go by.
+    var toFinish: Double? { left > 0 ? pace.map { $0 * Double(left) } : nil }
     /// The line under a cover.
     var status: String { total == 0 ? "No chapters" : left == 0 ? "Caught up" : "\(left) left" }
     var progress: Double { total == 0 ? 0 : Double(read) / Double(total) }
@@ -62,8 +64,6 @@ nonisolated struct SeriesRecord: Codable, Sendable {
     var chapters: [Chapter] = []
     var marks: [String: ReadMark] = [:]
     var foundAt: [String: Date] = [:]
-    /// Seconds spent reading each chapter.
-    var times: [String: Double]?
 
     /// One readable copy of each chapter, newest first. Sources can list the same chapter from several groups.
     var readable: [Chapter] {
@@ -110,6 +110,8 @@ nonisolated struct HistoryItem: Codable, Hashable, Identifiable, Sendable {
     var pageCount = 0
     var finished = false
     var readAt: Date
+    /// Seconds spent on the series that day.
+    var spent: Double?
     var id: SeriesKey { series.key }
 
     init(series: Series, chapter: Chapter, mark: ReadMark) {

@@ -12,8 +12,11 @@ final class LibraryStore {
     private(set) var records: [SeriesKey: SeriesRecord] = [:]
     /// The order you put your categories in. It also keeps ones with nothing in them yet.
     private(set) var categoryOrder: [String] = []
-    /// What you read each day, by date.
-    private(set) var reading: [String: ReadingDay] = [:]
+    /// Every sitting, for the series you've opened since the app started.
+    private(set) var logs: [SeriesKey: [ReadSession]] = [:]
+    private(set) var readingIndex = ReadingIndex()
+    /// Your own 1 to 5 stars, by series.
+    private(set) var ratings: [String: Int] = [:]
     private(set) var loaded = false
     var problem: String?
     /// Something about your saved data that you should know straight away.
@@ -43,10 +46,22 @@ final class LibraryStore {
             entries = await open([LibraryEntry].self, "library.json") ?? []
             news = await open([NewChapter].self, "new.json") ?? []
             categoryOrder = await open([String].self, "categories.json") ?? []
-            reading = await open([String: ReadingDay].self, "reading.json") ?? [:]
+            ratings = await open([String: Int].self, "ratings.json") ?? [:]
+            let kept = await open(ReadingIndex.self, "reading.json")
+            if let kept { readingIndex = kept }
             if let hero { _ = await record(for: hero.series) }
-            if let saved = await open([HistoryItem].self, "history.json") { history = saved } else { await startHistory() }
+            if let saved = await open([HistoryItem].self, "history.json") {
+                history = saved
+                // Older versions only listed what was read on this phone, and stopped at 300. An emptied list stays empty.
+                if kept == nil, !saved.isEmpty { await startHistory() }
+            } else { await startHistory() }
+            if kept == nil { _ = await saveReadingIndex() }
             loaded = true
+            // If the app was stopped mid-chapter, the list catches up with what was saved.
+            if let last = history.first {
+                await prepare(last.series)
+                retime(last.id)
+            }
         }
         loading = task
         await task.value
@@ -54,7 +69,8 @@ final class LibraryStore {
 
     /// The first time, history starts with what your library already knows.
     private func startHistory() async {
-        for entry in entries where entry.lastReadAt != nil {
+        let listed = Set(history.map(\.id))
+        for entry in entries where entry.lastReadAt != nil && !listed.contains(entry.id) {
             let record = await record(for: entry.series)
             let last = record.marks.filter { $0.value.byHand != true && $0.value.isStarted }.max { $0.value.updatedAt < $1.value.updatedAt }
             guard let last, let chapter = record.chapters.first(where: { $0.id == last.key }) else { continue }
@@ -66,9 +82,10 @@ final class LibraryStore {
 
     private func remember(_ item: HistoryItem) async {
         if let old = history.first(where: { $0.id == item.id }), old.readAt > item.readAt { return }
+        var item = item
+        if let old = history.first(where: { $0.id == item.id }), Calendar.current.isDate(old.readAt, inSameDayAs: item.readAt) { item.spent = old.spent }
         history.removeAll { $0.id == item.id }
         history.insert(item, at: 0)
-        history = Array(history.prefix(300))
         await saveHistory()
     }
 
@@ -264,7 +281,6 @@ final class LibraryStore {
         var mark = mark
         // Marks carry the time you were on the page, so a late save can't undo a newer one.
         if let old = record.marks[chapter.id], old.updatedAt > mark.updatedAt { return true }
-        let finishes = mark.finished && mark.byHand != true && record.marks[chapter.id]?.finished != true
         // Reopening a finished chapter doesn't make it unread.
         if record.marks[chapter.id]?.finished == true { mark.finished = true }
         record.marks[chapter.id] = mark
@@ -274,50 +290,143 @@ final class LibraryStore {
         let saved = await saveRecord(series.key)
         await saveIndex()
         await remember(HistoryItem(series: series, chapter: chapter, mark: mark))
-        if finishes { await log { $0.chapters += 1 } }
         if saved { onProgress?(series.key) }
         return saved
     }
 
-    /// Adds time spent reading a chapter.
-    func addTime(_ seconds: Double, chapter: Chapter, series: Series) async {
-        guard seconds >= 1 else { return }
+    // MARK: Reading log
+
+    /// Every sitting with this series, oldest first.
+    @discardableResult
+    func log(for key: SeriesKey) async -> [ReadSession] {
+        if let log = logs[key] { return log }
+        let log = await open([ReadSession].self, "log/\(key.fileName).json") ?? []
+        if let newer = logs[key] { return newer }
+        logs[key] = log
+        return log
+    }
+
+    func summary(_ key: SeriesKey) -> ReadingSummary {
+        ReadingSummary(logs[key] ?? [], record: records[key] ?? SeriesRecord(), began: readingIndex.began)
+    }
+
+    /// Loads what a series' log and page need, so they open already filled in.
+    func prepare(_ series: Series) async {
         await load()
-        var record = await record(for: series)
-        record.times = (record.times ?? [:]).merging([chapter.id: seconds], uniquingKeysWith: +)
-        records[series.key] = record
-        recount(series.key)
-        await saveRecord(series.key)
-        if contains(series.key) { await saveIndex() }
-        await log { $0.seconds += seconds }
+        await record(for: series)
+        await log(for: series.key)
     }
 
-    /// Takes chapter times from another phone. Each keeps whichever is longer, so nothing is counted twice.
-    func takeTimes(_ times: [String: Double], key: SeriesKey) async {
-        guard var record = records[key] else { return }
-        let merged = (record.times ?? [:]).merging(times, uniquingKeysWith: max)
-        guard !times.isEmpty, merged != record.times else { return }
-        record.times = merged
-        records[key] = record
-        recount(key)
-        await saveRecord(key)
+    /// Saves a sitting. While you're reading, this is called every few seconds with the same one.
+    func keep(_ session: ReadSession, series: Series, done: Bool) async {
+        await prepare(series)
+        var log = logs[series.key] ?? []
+        if let index = log.firstIndex(where: { $0.id == session.id }) { log[index] = log[index].joined(session) } else { log.append(session) }
+        if done { log.removeAll { $0.id == session.id && $0.seconds < ReadSession.shortest } }
+        logs[series.key] = log
+        await saveLog(series.key)
+        guard done else { return }
+        retime(series.key)
         await saveIndex()
+        await saveHistory()
     }
 
-    private func log(_ change: (inout ReadingDay) -> Void) async {
-        change(&reading[ReadingDay.name(), default: ReadingDay()])
-        await saveReading()
+    /// Adds times and dates from Android for a series that's already here. Each chapter keeps the larger total, so doing it twice changes nothing.
+    @discardableResult
+    func bring(_ sessions: [ReadSession], lastVisit: (chapter: Chapter, at: Date)?, rating: Int = 0, to key: SeriesKey) async -> Bool {
+        await load()
+        guard let series = entry(key)?.series ?? history.first(where: { $0.id == key })?.series else { return false }
+        await prepare(series)
+        var changed = false
+        var log = logs[key] ?? []
+        for session in sessions where session.seconds >= 1 {
+            if let index = log.firstIndex(where: { $0.id == session.id }) {
+                let joined = log[index].joined(session)
+                if joined != log[index] { log[index] = joined; changed = true }
+            } else { log.append(session); changed = true }
+        }
+        if changed {
+            logs[key] = log.sorted { $0.start < $1.start }
+            await saveLog(key)
+        }
+        if (1...5).contains(rating), ratings[key.fileName] == nil {
+            await rate(rating, key)
+            changed = true
+        }
+        if let lastVisit, lastVisit.at <= .now, history.first(where: { $0.id == key }).map({ $0.readAt < lastVisit.at }) ?? true {
+            let record = records[key]
+            var mark = record?.marks[lastVisit.chapter.id] ?? ReadMark()
+            mark.updatedAt = lastVisit.at
+            mergeHistory([HistoryItem(series: series, chapter: record?.chapters.first { $0.id == lastVisit.chapter.id } ?? lastVisit.chapter, mark: mark)])
+            changed = true
+        }
+        guard changed else { return false }
+        retime(key)
+        await saveIndex()
+        await saveHistory()
+        return true
+    }
+
+    /// Works out the time shown in lists again.
+    private func retime(_ key: SeriesKey) {
+        let summary = summary(key)
+        if let index = entries.firstIndex(where: { $0.id == key }) {
+            entries[index].seconds = summary.total > 0 ? summary.total : nil
+            entries[index].pace = summary.average
+        }
+        if let index = history.firstIndex(where: { $0.id == key }) {
+            let day = Calendar.current.startOfDay(for: history[index].readAt)
+            history[index].spent = summary.days.first { $0.day == day }.flatMap { $0.seconds > 0 ? $0.seconds : nil }
+        }
     }
 
     @discardableResult
-    private func saveReading() async -> Bool {
+    private func saveLog(_ key: SeriesKey) async -> Bool {
+        guard let log = logs[key] else { return true }
         revision += 1
-        let (reading, revision) = (reading, revision)
+        let revision = revision
         do {
-            try await files.save(reading, "reading.json", revision: revision)
+            try await files.save(log, "log/\(key.fileName).json", revision: revision)
+            if readingIndex.series.insert(key).inserted { return await saveReadingIndex() }
             return true
         } catch {
             problem = "Your reading time couldn't be saved"
+            return false
+        }
+    }
+
+    private func saveReadingIndex() async -> Bool {
+        revision += 1
+        let (index, revision) = (readingIndex, revision)
+        do {
+            try await files.save(index, "reading.json", revision: revision)
+            return true
+        } catch {
+            problem = "Your reading time couldn't be saved"
+            return false
+        }
+    }
+
+    // MARK: Your rating
+
+    func rating(_ key: SeriesKey) -> Int { ratings[key.fileName] ?? 0 }
+
+    /// 0 takes the rating away.
+    func rate(_ stars: Int, _ key: SeriesKey) async {
+        await load()
+        ratings[key.fileName] = (1...5).contains(stars) ? stars : nil
+        await saveRatings()
+    }
+
+    @discardableResult
+    private func saveRatings() async -> Bool {
+        revision += 1
+        let (ratings, revision) = (ratings, revision)
+        do {
+            try await files.save(ratings, "ratings.json", revision: revision)
+            return true
+        } catch {
+            problem = "Your rating couldn't be saved"
             return false
         }
     }
@@ -425,7 +534,6 @@ final class LibraryStore {
             let key = arrival.series.key
             var record = await record(for: arrival.series)
             if record.chapters.isEmpty { record.chapters = arrival.chapters }
-            if !arrival.times.isEmpty { record.times = (record.times ?? [:]).merging(arrival.times, uniquingKeysWith: max) }
             for (id, mark) in arrival.marks {
                 if let old = record.marks[id], old.finished || old.updatedAt >= mark.updatedAt { continue }
                 record.marks[id] = mark
@@ -440,17 +548,7 @@ final class LibraryStore {
             recount(key)
             if await saveRecord(key) { saved.insert(key) }
         }
-        guard await saveIndex() else { return [] }
-        let visits = arrivals.compactMap { arrival -> HistoryItem? in
-            guard saved.contains(arrival.series.key), var item = arrival.history else { return nil }
-            if let chapter = records[item.id]?.chapters.first(where: { $0.id == item.chapter.id }) { item.chapter = chapter }
-            return item
-        }
-        if !visits.isEmpty {
-            mergeHistory(visits)
-            await saveHistory()
-        }
-        return saved
+        return await saveIndex() ? saved : []
     }
 
     /// One series from an Android backup.
@@ -460,10 +558,6 @@ final class LibraryStore {
         var categories: [String]
         var lastRead: Date?
         var chapters: [Chapter] = []
-        /// The last chapter you opened.
-        var history: HistoryItem?
-        /// Seconds spent on each chapter.
-        var times: [String: Double] = [:]
     }
 
     /// Everything needed to rebuild the library. Stops if any of it can't be read, rather than leaving something out.
@@ -473,13 +567,19 @@ final class LibraryStore {
             _ = try await files.load([LibraryEntry].self, "library.json")
             _ = try await files.load([NewChapter].self, "new.json")
             _ = try await files.load([String].self, "categories.json")
-            _ = try await files.load([String: ReadingDay].self, "reading.json")
+            _ = try await files.load(ReadingIndex.self, "reading.json")
+            _ = try await files.load([String: Int].self, "ratings.json")
+            var sessions: [LibraryBackup.Log] = []
+            for key in readingIndex.series {
+                let saved = try await files.load([ReadSession].self, "log/\(key.fileName).json")
+                sessions.append(LibraryBackup.Log(series: key, sessions: logs[key] ?? saved ?? []))
+            }
             var items: [LibraryBackup.Item] = []
             for entry in entries {
                 let saved = try await files.load(SeriesRecord.self, "series/\(entry.id.fileName).json")
                 items.append(LibraryBackup.Item(entry: entry, record: records[entry.id] ?? saved ?? SeriesRecord()))
             }
-            return LibraryBackup(items: items, news: news, history: history, categories: categories, reading: reading)
+            return LibraryBackup(items: items, news: news, history: history, categories: categories, logs: sessions, ratings: ratings)
         } catch { throw LibraryBackup.Failure.damagedLibrary }
     }
 
@@ -492,7 +592,6 @@ final class LibraryStore {
             var record = await record(for: item.entry.series)
             if record.chapters.isEmpty { record.chapters = item.record.chapters }
             record.foundAt.merge(item.record.foundAt) { here, _ in here }
-            if let times = item.record.times { record.times = (record.times ?? [:]).merging(times, uniquingKeysWith: max) }
             for (id, mark) in item.record.marks {
                 if let old = record.marks[id], old.finished || old.updatedAt >= mark.updatedAt { continue }
                 record.marks[id] = mark
@@ -512,9 +611,19 @@ final class LibraryStore {
         let listed = Set(news.map(\.id))
         news = Array((news + backup.news.filter { !listed.contains($0.id) }).sorted { $0.foundAt > $1.foundAt }.prefix(300))
         mergeHistory(backup.history ?? [])
-        if let days = backup.reading {
-            reading.merge(days) { ReadingDay(seconds: max($0.seconds, $1.seconds), chapters: max($0.chapters, $1.chapters)) }
-            saved = await saveReading() && saved
+        for log in backup.logs ?? [] {
+            var kept = await self.log(for: log.series)
+            for session in log.sessions {
+                if let index = kept.firstIndex(where: { $0.id == session.id }) { kept[index] = kept[index].joined(session) } else { kept.append(session) }
+            }
+            logs[log.series] = kept.sorted { $0.start < $1.start }
+            saved = await saveLog(log.series) && saved
+            if let series = entry(log.series)?.series ?? history.first(where: { $0.id == log.series })?.series { await record(for: series) }
+            retime(log.series)
+        }
+        if let stars = backup.ratings {
+            ratings.merge(stars) { here, _ in here }
+            saved = await saveRatings() && saved
         }
         saved = await saveHistory() && saved
         await bringCategories(backup.categories ?? [])
@@ -528,7 +637,7 @@ final class LibraryStore {
             history.removeAll { $0.id == item.id }
             history.append(item)
         }
-        history = Array(history.sorted { $0.readAt > $1.readAt }.prefix(300))
+        history.sort { $0.readAt > $1.readAt }
     }
 
     /// Takes newer progress from another device. A chapter you've read since `before` is left alone.
@@ -556,11 +665,6 @@ final class LibraryStore {
         entries[index].total = list.count
         entries[index].read = list.count { record.marks[$0.id]?.finished == true }
         entries[index].nextLabel = record.next?.label
-        if let times = record.times {
-            let spent = SeriesTime(times.filter { record.marks[$0.key]?.finished == true })
-            entries[index].seconds = SeriesTime(times).total
-            entries[index].pace = spent.chapters >= 5 ? spent.average.map { min(3600, max(30, $0)) } : nil
-        }
     }
 
     @discardableResult
@@ -600,27 +704,42 @@ extension LibraryStore {
         for index in DemoSource.titles.indices {
             let series = DemoSource.series(index)
             var record = SeriesRecord(chapters: DemoSource.chapters(index))
-            for number in 1...DemoSource.read[index] {
+            // One is read right to the end.
+            let last = index == 8 ? DemoSource.counts[index] : DemoSource.read[index]
+            for number in 1...last {
                 record.marks["s\(index)-c\(number)"] = ReadMark(
                     page: 11, offset: 1, pageCount: 12, finished: true,
-                    updatedAt: Date.now.addingTimeInterval(-Double(DemoSource.read[index] - number) * day / 3 - Double(index) * 3600))
+                    updatedAt: Date.now.addingTimeInterval(-Double(last - number) * day / 3 - Double(index) * 3600))
             }
-            record.times = Dictionary(uniqueKeysWithValues: record.marks.keys.map { ($0, 250.0 + Double(index) * 20) })
             records[series.key] = record
+            // Two have no time, and one night was slept through.
+            if index != 3, index != 7 {
+                logs[series.key] = record.marks.map { id, mark in
+                    let number = String(id.split(separator: "c").last ?? "")
+                    let seconds = index == 5 && number == "40" ? 21_600 : 210 + Double((Int(number) ?? 0) * 37 % 260) + Double(index) * 12
+                    return ReadSession(id: id, chapter: id, number: number, start: mark.updatedAt, seconds: seconds)
+                }.sorted { $0.start < $1.start }
+            }
             entries.append(LibraryEntry(
                 series: series, categories: [["Favorites"], ["Up next"], ["Weekend", "Favorites"]][index % 3], lastReadAt: .now.addingTimeInterval(-Double(index) * 3600),
                 total: DemoSource.counts[index], read: DemoSource.read[index], nextLabel: record.next?.label))
             recount(series.key)
         }
-        for back in 0..<9 { reading[ReadingDay.name(.now.addingTimeInterval(-Double(back) * day))] = ReadingDay(seconds: Double(1500 + back * 240), chapters: 5 + back % 3) }
+        // One with a very long title, that isn't in the library.
+        if let index = entries.firstIndex(where: { $0.series.id == "s6" }) { entries.remove(at: index) }
+        ratings = [DemoSource.series(0).key.fileName: 5, DemoSource.series(2).key.fileName: 3]
         categoryOrder = ["Favorites", "Up next", "Weekend", "Finished"]
-        history = [0, 5, 2, 3, 7, 1, 9].enumerated().map { place, index in
-            let read = DemoSource.read[index], chapters = DemoSource.chapters(index)
-            let finished = [2, 3, 1].contains(index)
+        history = [0, 5, 2, 3, 6, 7, 1, 9, 4, 8, 10, 11].enumerated().map { place, index in
+            let read = index == 8 ? DemoSource.counts[index] : DemoSource.read[index], chapters = DemoSource.chapters(index)
+            // The last one is read to the end.
+            let finished = [2, 3, 1, 8].contains(index)
             let time = place < 3 ? Date.now.addingTimeInterval(-Double(place) - 1) : Calendar.current.startOfDay(for: .now).addingTimeInterval(-3600 * Double(place))
-            return HistoryItem(series: DemoSource.series(index), chapter: chapters[DemoSource.counts[index] - read - (finished ? 0 : 1)],
+            var series = DemoSource.series(index)
+            if index == 6 { series.title = "The Reincarnated Lighthouse Keeper Who Only Wanted a Quiet Life by the Sea" }
+            return HistoryItem(series: series, chapter: chapters[DemoSource.counts[index] - read - (finished ? 0 : 1)],
                                mark: ReadMark(page: finished ? 11 : 3 + place, pageCount: 12, finished: finished, updatedAt: time))
         }
+        history.map(\.id).forEach(retime)
         news = [1, 5, 3, 7, 2, 4, 9, 10].enumerated().map { place, index in
             NewChapter(series: DemoSource.series(index), chapter: DemoSource.chapters(index)[0],
                        foundAt: Calendar.current.startOfDay(for: .now).addingTimeInterval(place < 4 ? 60 : -day / 2))

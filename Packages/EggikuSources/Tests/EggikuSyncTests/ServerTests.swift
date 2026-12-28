@@ -137,6 +137,31 @@ private func rawTitles(_ data: Data) throws -> [String: [String]] {
         #expect(own.contains { $0.hasPrefix("1102:4:") } && own.contains { $0.hasPrefix("110:") })
     }
 
+    /// Reading times are only ever taken from sync, never sent. This checks that sending progress leaves Android's own times whole.
+    @Test func sendingProgressKeepsAndroidReadingTimes() async throws {
+        let key = "fixture-times", android = LegacyPhone(key: "fixture-times")
+        var all = WireWriter(), m = WireWriter(), source = WireWriter()
+        m.number(1, AndroidMangaDex.source); m.text(2, "/manga/\(chosen)"); m.text(3, "Chosen")
+        for number in 1...3 {
+            var c = WireWriter(), h = WireWriter()
+            c.text(1, chapterURL(number)); c.text(2, "Ch.\(number)"); c.number(11, 1_760_000_000); c.number(12, 5)
+            h.text(1, chapterURL(number)); h.number(2, 1_760_000_000_000); h.number(3, Int64(number) * 100_000)
+            m.data(16, c.bytes); m.data(104, h.bytes)
+        }
+        m.number(106, 1_760_000_000); m.number(109, 9)
+        all.data(1, m.bytes)
+        source.text(1, "MangaDex"); source.number(2, AndroidMangaDex.source)
+        all.data(101, source.bytes)
+        #expect(try await android.put(Data(all.bytes)) == 200)
+        let title = try #require(try await client(key).fetch([chosenKey]).titles.first)
+        let times = [chapterURL(1): 100.0, chapterURL(2): 200, chapterURL(3): 300]
+        #expect(title.durations == times)
+        for version in [6, 7] as [Int64] { _ = try await client(key).push([chosenKey: (title, [finished(2, version: version)])]) }
+        let after = try AndroidBackup(data: try await android.get().0)
+        #expect(after.titles.first { $0.key == chosenKey }?.durations == times)
+        #expect(after.titles.first { $0.key == chosenKey }?.chapters.first { $0.url == chapterURL(2) }?.read == true)
+    }
+
     @Test func changesFromAndroidArrive() async throws {
         let key = "fixture-arrive", android = LegacyPhone(key: "fixture-arrive")
         #expect(try await android.put(androidLibrary()) == 200)
