@@ -64,6 +64,32 @@ private nonisolated struct RestoreFixture: HTTPTransport {
         await restore.open(file)
         await restore.restorePicked(into: store)
         #expect(store.entries.count == 1)
+        let unknown = "\(AndroidCatalog.atsumaru.rawValue)|unknown"
+        let adult = "\(AndroidCatalog.atsumaru.rawValue)|adult"
+        let tagged = "\(AndroidCatalog.atsumaru.rawValue)|tag"
+        #expect(restore.unrated == [unknown])
+        #expect(restore.results[unknown] == .needsReview)
+        #expect(restore.excluded == [adult, tagged])
+        restore.pick([unknown, adult, tagged], true)
+        #expect(restore.picked.isDisjoint(with: [unknown, adult, tagged]))
+        restore.confirmUnrated(adult)
+        restore.confirmUnrated(tagged)
+        #expect(restore.picked.isDisjoint(with: [adult, tagged]))
+        restore.confirmUnrated(unknown)
+        #expect(restore.picked.contains(unknown))
+        restore.pick([unknown], false)
+        restore.pick([unknown], true)
+        #expect(!restore.picked.contains(unknown))
+        restore.confirmUnrated(unknown)
+        await restore.open(file)
+        #expect(restore.unrated.isEmpty)
+        await restore.restorePicked(into: store)
+        #expect(store.entries.count == 1)
+        restore.confirmUnrated(unknown)
+        await restore.restorePicked(into: store)
+        #expect(restore.results[unknown] == .restored)
+        #expect(store.entries.count == 2)
+        #expect(restore.unrated.isEmpty)
     }
 }
 
@@ -90,5 +116,47 @@ private nonisolated struct RestoreFixture: HTTPTransport {
         let other = Chapter(id: "bk/b", seriesID: "bk", number: "7")
         #expect(BackupRestore.marks(book, chapters: [first])[first.id]?.finished == true)
         #expect(BackupRestore.marks(book, chapters: [first, other]).isEmpty)
+    }
+}
+
+private nonisolated struct HTMLRestoreFixture: HTTPTransport {
+    let extra: String
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard let url = request.url, url.path == "/manga/book",
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+        else { throw SourceError.notFound }
+        return (Data((#"<meta property="og:title" content="Sample">"# + extra).utf8), response)
+    }
+}
+
+@MainActor struct UnratedRestoreTests {
+    private func choice(_ name: String) throws -> BackupChoices.Title {
+        var backup = WireWriter()
+        var source = WireWriter()
+        source.text(1, AndroidCatalog.oneManga.name)
+        source.number(2, AndroidCatalog.oneManga.rawValue)
+        backup.data(101, source.bytes)
+        var title = WireWriter()
+        title.number(1, AndroidCatalog.oneManga.rawValue)
+        title.text(2, "/manga/book")
+        title.text(3, name)
+        backup.data(1, title.bytes)
+        let choices = BackupChoices(try AndroidBackup(data: Data(backup.bytes)))
+        return try #require(choices.titles.first)
+    }
+
+    @Test func approvalCannotOverrideChangedTitleOrAdultTags() async throws {
+        let source = DirectSource(provider: .oneManga, transport: HTMLRestoreFixture(extra: ""))
+        let title = try choice("Sample")
+        await #expect(throws: RestoreCheck.unrated) { try await source.restoreSeries(title) }
+        let selected = try await source.restoreSeries(title, allowUnrated: true)
+        #expect(selected?.id == "book")
+        let different = try choice("Different")
+        await #expect(throws: SourceError.notFound) { try await source.restoreSeries(different, allowUnrated: true) }
+        for extra in [#"<a href="/genre/mature">Mature</a>"#, #"<meta name="keywords" content="Action, Adult">"#] {
+            let restricted = DirectSource(provider: .oneManga, transport: HTMLRestoreFixture(extra: extra))
+            await #expect(throws: RestoreCheck.adult) { try await restricted.restoreSeries(title, allowUnrated: true) }
+        }
     }
 }

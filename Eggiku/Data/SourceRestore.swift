@@ -14,9 +14,13 @@ nonisolated extension AndroidCatalog {
     }
 }
 
+nonisolated enum RestoreCheck: Error, Equatable {
+    case unrated, adult
+}
+
 nonisolated extension DirectSource {
     /// A catalog's default display rating is not proof that a title is suitable for restore.
-    func restoreSeries(_ title: BackupChoices.Title) async throws -> Series? {
+    func restoreSeries(_ title: BackupChoices.Title, allowUnrated: Bool = false) async throws -> Series? {
         let key = title.seriesID
         guard id == title.catalog.sourceID, valid(key) else { throw SourceError.notFound }
         switch provider {
@@ -31,19 +35,36 @@ nonisolated extension DirectSource {
                 throw SourceError.badResponse
             }
             let tags = ["genres", "tags"].flatMap { field -> [String] in
-                if let names = row[field] as? [String] { return names }
-                return (row[field] as? [Row] ?? []).compactMap { $0["name"] as? String }
+                if let text = row[field] as? String { return text.components(separatedBy: ",") }
+                return (row[field] as? [Any] ?? []).flatMap { item -> [String] in
+                    if let name = item as? String { return [name] }
+                    guard let tag = item as? Row else { return [] }
+                    return [tag["name"] as? String, tag["slug"] as? String].compactMap { $0 }
+                }
             }
             guard !AdultTags.found(in: tags), row["isAdult"] as? Bool != true,
                   row["is_adult"] as? Bool != true, row["is_nsfw"] as? Bool != true else { return nil }
             let rating = (row["content_rating"] as? String)?.lowercased()
-            if let rating, !["safe", "suggestive"].contains(rating) { return nil }
+            let rated = rating == "safe" || rating == "suggestive"
+            if let rating, !rated && !["", "unknown", "unrated"].contains(rating) { return nil }
             guard var result = entry(row), result.id == key else { throw SourceError.notFound }
             result.tags = tags
-            let confirmed = row["isAdult"] as? Bool == false || row["is_adult"] as? Bool == false || rating != nil
-            return confirmed ? result : nil
+            let confirmed = row["isAdult"] as? Bool == false || row["is_adult"] as? Bool == false || rated
+            if !confirmed { try checkUnrated(result, title, allowUnrated) }
+            return result
         case .oneManga, .mangaDemon:
-            return try await htmlSeries(key, requireRating: true)
+            let (result, rated) = try await htmlDetails(key, restoring: true)
+            if !rated { try checkUnrated(result, title, allowUnrated) }
+            return result
         }
+    }
+
+    private func checkUnrated(_ series: Series, _ title: BackupChoices.Title, _ approved: Bool) throws {
+        // A redirect or a recycled slug must not apply approval to a different book.
+        guard series.sourceID == id, series.id == title.seriesID,
+              series.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                .caseInsensitiveCompare(title.title.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+        else { throw SourceError.notFound }
+        guard approved else { throw RestoreCheck.unrated }
     }
 }

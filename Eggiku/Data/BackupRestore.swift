@@ -7,7 +7,7 @@ import Observation
 /// Brings series over from an Eggiku for Android backup. Nothing happens until you tap Restore, and the file is only read.
 @Observable
 final class BackupRestore {
-    enum Result: Equatable { case waiting, working, restored, skipped(String) }
+    enum Result: Equatable { case waiting, working, restored, needsReview, skipped(String) }
 
     private(set) var choices: BackupChoices?
     private(set) var results: [String: Result] = [:]
@@ -17,17 +17,31 @@ final class BackupRestore {
     /// Starts with everything that matched.
     private(set) var picked: Set<String> = []
 
+    private(set) var unrated: Set<String> = []
+    private(set) var excluded: Set<String> = []
+
+    func canSelectAll(_ id: String) -> Bool {
+        results[id] != .restored && !unrated.contains(id) && !excluded.contains(id)
+    }
+
+    func confirmUnrated(_ id: String) {
+        guard !isRestoring, !isReading, unrated.contains(id), !excluded.contains(id), results[id] != .restored else { return }
+        picked.insert(id)
+    }
+
     var restoredCount: Int { results.values.count { $0 == .restored } }
 
     func pick(_ ids: [String], _ on: Bool) {
         for id in ids where results[id] != .restored {
-            if on { picked.insert(id) } else { picked.remove(id) }
+            if !on { picked.remove(id) } else if canSelectAll(id) { picked.insert(id) }
         }
     }
 
     func open(_ url: URL) async {
         isReading = true
         choices = nil
+        unrated = []
+        excluded = []
         picked = []
         results = [:]
         problem = nil
@@ -106,7 +120,7 @@ final class BackupRestore {
 
     private func finish(_ id: String, _ saved: Bool) {
         results[id] = saved ? .restored : .skipped("Couldn't be saved")
-        if saved { picked.remove(id) }
+        if saved { picked.remove(id); unrated.remove(id) }
     }
 
     private func restoreDirect(_ titles: [BackupChoices.Title], from source: DirectSource, into library: LibraryStore) async {
@@ -114,12 +128,8 @@ final class BackupRestore {
             results[title.id] = .working
             do {
                 try Task.checkCancellation()
-                let series = try await source.restoreSeries(title)
-                guard let series else {
-                    results[title.id] = .skipped("Not confirmed safe")
-                    picked.remove(title.id)
-                    continue
-                }
+                guard let series = try await source.restoreSeries(title, allowUnrated: unrated.contains(title.id) && picked.contains(title.id))
+                else { throw RestoreCheck.adult }
                 // Old Atsumaru used the series slug and chapter number instead of stable chapter IDs.
                 var chapters: [Chapter] = []
                 if title.legacySlug != nil && title.chapters.contains(where: \.hasProgress) {
@@ -130,6 +140,15 @@ final class BackupRestore {
                                                    chapters: chapters)
                 let saved = await library.restore([arrival])
                 finish(title.id, saved.contains(series.key))
+            } catch RestoreCheck.unrated {
+                picked.remove(title.id)
+                unrated.insert(title.id)
+                results[title.id] = .needsReview
+            } catch RestoreCheck.adult {
+                picked.remove(title.id)
+                unrated.remove(title.id)
+                excluded.insert(title.id)
+                results[title.id] = .skipped("Adult or restricted")
             } catch {
                 results[title.id] = .skipped(error.plainMessage)
                 if let failure = error as? SourceError, failure == .notFound {

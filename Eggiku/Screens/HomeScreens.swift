@@ -137,6 +137,8 @@ struct RestoreScreen: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var restore = BackupRestore()
+    @State private var warning: BackupChoices.Title?
+    @State private var unratedOnly = false
     @State private var picksFile = false
     @State private var filter = ""
 
@@ -168,15 +170,30 @@ struct RestoreScreen: View {
             }
         }
         .interactiveDismissDisabled(restore.isRestoring)
+        .alert(item: $warning) { title in
+            Alert(
+                title: Text("Select this unrated series?"),
+                message: Text("\(title.catalog.name) gives no age rating for “\(title.title)”. It may contain adult content. Only this series will be selected."),
+                primaryButton: .default(Text("Select this series")) { restore.confirmUnrated(title.id) },
+                secondaryButton: .cancel()
+            )
+        }
         // Android's file type isn't known here, so any file can be chosen and is then checked.
         .fileImporter(isPresented: $picksFile, allowedContentTypes: [.data, .item]) { result in
-            if case .success(let url) = result { Task { await restore.open(url) } }
+            if case .success(let url) = result {
+                unratedOnly = false
+                filter = ""
+                Task { await restore.open(url) }
+            }
         }
     }
 
     private var progress: some View {
         Section {
             LabeledContent("Restored", value: restore.restoredCount, format: .number)
+            if !restore.unrated.isEmpty {
+                Toggle("Unrated only (\(restore.unrated.count))", isOn: $unratedOnly)
+            }
             if library.awaitingChapters > 0 { LabeledContent("Chapter lists to get", value: library.awaitingChapters, format: .number) }
         } footer: {
             if library.awaitingChapters > 0 { Text("You can close this and start reading. The rest load while Eggiku is open.") }
@@ -184,33 +201,42 @@ struct RestoreScreen: View {
     }
 
     private func list(_ choices: BackupChoices) -> some View {
-        let shown = filter.isEmpty ? choices.titles : choices.titles.filter { $0.title.localizedCaseInsensitiveContains(filter) }
-        let open = shown.map(\.id).filter { restore.results[$0] != .restored }
+        let shown = choices.titles.filter { item in
+            (!unratedOnly || restore.unrated.isEmpty || restore.unrated.contains(item.id)) &&
+                (filter.isEmpty || item.title.localizedCaseInsensitiveContains(filter))
+        }
+        let open = shown.map(\.id).filter { restore.canSelectAll($0) }
         let allPicked = restore.picked.isSuperset(of: open)
         return Section {
             ForEach(shown) { title in
-                Toggle(isOn: Binding(get: { restore.picked.contains(title.id) }, set: { restore.pick([title.id], $0) })) {
+                Toggle(isOn: Binding(get: { restore.picked.contains(title.id) }, set: { on in
+                    if on && restore.unrated.contains(title.id) { warning = title }
+                    else { restore.pick([title.id], on) }
+                })) {
                     Text(title.title)
                     switch restore.results[title.id] {
                     case nil: Text("\(title.catalog.name) · \(title.readCount) of \(title.chapters.count) chapters read")
                     case .waiting: Text("Waiting")
                     case .working: Text("Checking with \(title.catalog.name)")
                     case .restored: Text("Restored")
+                    case .needsReview:
+                        if restore.picked.contains(title.id) { Text("\(title.catalog.name) · Unrated · Selected") }
+                        else { Text("\(title.catalog.name) · Unrated · Select to review") }
                     case .skipped(let reason): Text("Skipped: \(reason)")
                     }
                 }
                 .tint(.green)
-                .disabled(restore.isRestoring || restore.results[title.id] == .restored)
+                .disabled(restore.isRestoring || restore.results[title.id] == .restored || restore.excluded.contains(title.id))
             }
             if choices.titles.isEmpty { Text("Nothing here could be matched safely.").foregroundStyle(.secondary) }
         } header: {
             HStack {
-                Text("\(choices.titles.count) from supported sources")
+                Text("\(shown.count) from supported sources")
                 Spacer()
-                if !open.isEmpty { Button(allPicked ? "Select none" : "Select all") { restore.pick(open, !allPicked) }.disabled(restore.isRestoring) }
+                if !open.isEmpty { Button(allPicked ? "Select none" : "Select all") { restore.pick(allPicked ? shown.map(\.id) : open, !allPicked) }.disabled(restore.isRestoring) }
             }
         } footer: {
-            Text("Each title is checked with its original source. Adult and unrated titles are skipped.")
+            Text("Restore checks each title with its original source. Adult titles are skipped. Review unrated matches individually, then tap Restore again.")
         }
     }
 

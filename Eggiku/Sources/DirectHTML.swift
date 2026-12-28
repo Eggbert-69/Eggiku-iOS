@@ -1,3 +1,4 @@
+import EggikuBackup
 import EggikuSourceAPI
 import Foundation
 
@@ -75,33 +76,43 @@ nonisolated extension DirectSource {
         return ResultPage(items: items, hasMore: more && !items.isEmpty)
     }
 
-    private func detail(_ key: String) async throws -> String {
+    private func detail(_ key: String, restoring: Bool = false) async throws -> String {
         let body = try await html("/manga/" + key)
-        guard !["/genre/pornographic", "/genre/hentai", "/genre/erotica", "/genre/smut", "/genre/mature"]
-            .contains(where: { body.contains($0) }) else { throw SourceError.blocked }
+        let genres = matches(#"/(?:genre|tag)/([^/?#"'<> ]+)"#, in: body).map { $0.removingPercentEncoding ?? $0 }
+        if AdultTags.found(in: genres) {
+            if restoring { throw RestoreCheck.adult }
+            throw SourceError.blocked
+        }
         return body
     }
 
     func htmlSeries(_ key: String) async throws -> Series {
-        guard let result = try await htmlSeries(key, requireRating: false) else { throw SourceError.blocked }
-        return result
+        let (series, _) = try await htmlDetails(key, restoring: false)
+        return series
     }
 
-    func htmlSeries(_ key: String, requireRating: Bool) async throws -> Series? {
-        let body = try await detail(key)
+    func htmlDetails(_ key: String, restoring: Bool) async throws -> (Series, Bool) {
+        let body = try await detail(key, restoring: restoring)
         let tags = matches("(<meta\\b[^>]+>)", in: body)
         func meta(_ name: String) -> String? {
             guard let tag = tags.first(where: { $0.contains("og:" + name + "\"") }) else { return nil }
             return attribute("content", in: tag)
         }
-        if requireRating {
-            let ratings = tags.filter { attribute("name", in: $0)?.lowercased() == "rating" }
-            guard !ratings.isEmpty, ratings.allSatisfy({ tag in
-                ["general", "safe", "suggestive"].contains(attribute("content", in: tag)?.lowercased() ?? "")
-            }) else { return nil }
+        var rated = false
+        if restoring {
+            for tag in tags {
+                let field = (attribute("name", in: tag) ?? attribute("property", in: tag) ?? "").lowercased()
+                let value = clean(attribute("content", in: tag) ?? "").lowercased()
+                if ["keywords", "article:tag", "genre"].contains(field),
+                   AdultTags.found(in: value.components(separatedBy: ",")) { throw RestoreCheck.adult }
+                if ["rating", "contentrating", "content-rating"].contains(field) {
+                    if ["general", "safe", "suggestive"].contains(value) { rated = true }
+                    else if !["", "unknown", "unrated"].contains(value) { throw RestoreCheck.adult }
+                }
+            }
         }
         guard let title = meta("title"), !title.isEmpty else { throw SourceError.badResponse }
-        return book(key, title: title, cover: meta("image"), summary: meta("description"))
+        return (book(key, title: title, cover: meta("image"), summary: meta("description")), rated)
     }
 
     func htmlChapters(_ key: String) async throws -> [Chapter] {
