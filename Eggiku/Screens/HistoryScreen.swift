@@ -164,13 +164,14 @@ struct HistoryScreen: View {
                         .frame(width: size.width, height: size.height)
                         .clipShape(.rect(cornerRadius: 14))
                         .zoomSource(zoomID, cornerRadius: 14)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 17).inset(by: -4).strokeBorder(palette.ink, lineWidth: 2)
-                                .opacity(isSelected ? open : 0)
-                        }
                         .shadow(color: .black.opacity(0.3), radius: 6, y: 4)
                         // While its page is open, this cover is over there.
                         .opacity(isSelected && page != nil && !reduceMotion ? 0 : isSelected ? 1 : 1 - 0.45 * open)
+                        // The ring stays with the strip, and fades back in as the cover comes home to it.
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 17).inset(by: -4).strokeBorder(palette.ink, lineWidth: 2)
+                                .modifier(Fade(progress: isSelected ? min(open, 1 - pageOpen) : 0, from: 0, to: 1))
+                        }
                     VStack(alignment: .leading, spacing: 0) {
                         Text(item.series.title).font(.system(size: 18, weight: .semibold)).foregroundStyle(palette.ink)
                         Text(item.chapter.label).font(.system(size: 15)).foregroundStyle(palette.sub).padding(.top, 2)
