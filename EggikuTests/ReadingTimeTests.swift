@@ -279,25 +279,23 @@ struct ReadingSummaryTests {
 
 /// Folding relies on scroll offsets being counted from the top of the content, below any bar.
 @MainActor struct ScrollOffsetTests {
-    private final class Seen { var offset: CGFloat = -1 }
     private struct Bench: View {
-        var seen: Seen
+        var track: ScrollTrack
         @State private var position = ScrollPosition()
         var body: some View {
             ScrollView { Color.red.frame(height: 4000) }
-                .scrollPosition($position)
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in seen.offset = offset }
+                .tracksScroll(track, $position)
                 .safeAreaInset(edge: .top, spacing: 0) { Color.blue.frame(height: 72) }
-                .task { position.scrollTo(y: 500) }
+                .task { track.move($position, to: 500) }
         }
     }
 
     @Test func scrollingToAnOffsetLandsThere() async throws {
-        let seen = Seen(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 466, height: 678))
-        window.rootViewController = UIHostingController(rootView: Bench(seen: seen))
+        let track = ScrollTrack(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 466, height: 678))
+        window.rootViewController = UIHostingController(rootView: Bench(track: track))
         window.isHidden = false
-        try await Task.sleep(for: .milliseconds(600))
-        #expect(abs(seen.offset - 500) < 1, "landed at \(seen.offset)")
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(abs(track.offset - 500) < 1, "landed at \(track.offset)")
         window.isHidden = true
     }
 }

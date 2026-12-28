@@ -43,12 +43,12 @@ struct SeriesScreen: View {
         let readable = record.readable
         let time = library.summary(series.key)
         // One layout that rearranges, so folding keeps the same list and your place in it.
-        let layout = pose.kind == .landscape ? AnyLayout(HStackLayout(spacing: pose.crease.width)) : AnyLayout(VStackLayout(spacing: pose.kind == .unfolded ? pose.crease.height + 8 : 0))
+        let layout = pose.kind == .landscape ? AnyLayout(HStackLayout(alignment: .top, spacing: pose.crease.width)) : AnyLayout(VStackLayout(spacing: pose.kind == .unfolded ? pose.crease.height + 8 : 0))
         layout {
             if pose.kind != .folded {
                 summary(record, readable, time)
                     .frame(width: pose.kind == .landscape ? pose.crease.minX : nil, height: pose.kind == .landscape ? pose.size.height : pose.crease.minY, alignment: .top)
-                    .clipped()
+                    .background { backdrop }.clipped()
             }
             chapterList(record, readable, time)
         }
@@ -109,7 +109,7 @@ struct SeriesScreen: View {
         let light = scheme == .light
         let sub = light ? palette.ink.opacity(0.85) : palette.sub
         // With the phone open, everything here ends above the crease.
-        let tall = folded ? 176 : min(250, max(150, pose.kind == .unfolded ? pose.crease.minY - top - 16 - 58 - 12 : 250))
+        let tall = folded ? 176 : min(250, max(150, pose.kind == .unfolded ? pose.crease.minY - top - 16 - 58 - 18 : 250))
         let cover = folded ? CGSize(width: 122, height: 176) : CGSize(width: tall * 174 / 250, height: tall)
         let length = series.title.count
         let size: CGFloat = folded ? (length > 24 ? 20 : length > 14 ? 23 : 30) : pose.kind == .landscape ? (length > 14 ? 24 : 30) : (length > 24 ? 27 : length > 14 ? 31 : 40)
@@ -145,7 +145,7 @@ struct SeriesScreen: View {
                     }
                     HStack(spacing: 10) {
                         Button { if let next = record.next { actions.read(series, next, "series-cover") } } label: {
-                            Text(record.marks.values.contains(where: \.isStarted) ? "Resume" : "Start").frame(maxWidth: .infinity)
+                            Text(!readable.isEmpty && read == readable.count ? "Read again" : record.marks.values.contains(where: \.isStarted) ? "Resume" : "Start").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(SolidButtonStyle())
                         .disabled(record.next == nil)
@@ -164,14 +164,17 @@ struct SeriesScreen: View {
                         }
                     }
                 }
+                // Its own height, so a title never shrinks to match the cover.
+                .fixedSize(horizontal: false, vertical: true)
             }
             facts(time, read: read, count: readable.count, last: record.marks.values.filter { $0.isStarted && $0.byHand != true }.map(\.updatedAt).max(), sub: sub)
         }
         .padding(.horizontal, pose.side).padding(.top, top).padding(.bottom, folded ? 16 : 0)
-        .background {
-            CoverArt(url: series.coverURL).blur(radius: 26).scaleEffect(1.2).overlay(palette.background.opacity(light ? 0.74 : 0.6))
-                .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-        }
+    }
+
+    private var backdrop: some View {
+        CoverArt(url: series.coverURL).blur(radius: 26).scaleEffect(1.2).overlay(palette.background.opacity(scheme == .light ? 0.74 : 0.6))
+            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
     }
 
     /// Three facts, and never a guess: without times it says what's known instead.
@@ -237,7 +240,7 @@ struct SeriesScreen: View {
             LazyVStack(spacing: 0) {
                 VStack(spacing: 0) {
                     if folded {
-                        summary(record, readable, time)
+                        summary(record, readable, time).background { backdrop }
                         chapterHeader.padding(.top, 14).padding(.bottom, 4)
                     }
                 }
@@ -265,7 +268,7 @@ struct SeriesScreen: View {
         .refreshable { await refresh() }
         .holdsPlace(above: above)
         .topBar(spacing: folded ? 0 : 4) {
-            if !folded { chapterHeader.padding(.top, pose.kind == .landscape ? max(60, pose.insets.top) : 2).padding(.bottom, 4) }
+            if !folded { chapterHeader.padding(.top, pose.kind == .landscape ? (inline == nil ? max(60, pose.insets.top) : top - 4) : 2).padding(.bottom, 4) }
         }
     }
 

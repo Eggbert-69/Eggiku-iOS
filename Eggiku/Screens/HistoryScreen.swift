@@ -13,7 +13,8 @@ struct HistoryScreen: View {
 
     /// Things that change with every scrolled line, so they aren't state and never redraw the screen.
     private final class Track {
-        var offset: CGFloat = 0
+        let scroll = ScrollTrack()
+        var offset: CGFloat { scroll.offset }
         /// Where the series page's cover is now.
         var hero = CGRect.zero
         var waitsForHero = false
@@ -85,7 +86,7 @@ struct HistoryScreen: View {
         .onChange(of: gap) { old, new in
             // The gap after the third row is all that folding changes, so this keeps the same row at the top.
             guard track.offset > 3 * Self.pitch else { return }
-            position.scrollTo(y: track.offset + new - old)
+            track.scroll.move($position, to: track.offset + new - old)
         }
         .onChange(of: items.isEmpty) { _, empty in if empty { (isOpen, page, pageIsOpen) = (false, nil, false); actions.hideTabs(false) } }
         .alert("Clear your history?", isPresented: $clears) {
@@ -124,8 +125,7 @@ struct HistoryScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
-        .scrollPosition($position)
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { [track] _, offset in track.offset = offset }
+        .tracksScroll(track.scroll, $position)
         .topBar { header }
     }
 
@@ -355,11 +355,23 @@ struct HistoryScreen: View {
 
     #if DEBUG
     private func demo() async {
-        guard let screen = Demo.screen, ["historylog", "historypage", "historyplain", "historylong", "historydone"].contains(screen) else { return }
+        guard let screen = Demo.screen, ["historylog", "historypage", "historyplain", "historylong", "historydone", "historytour"].contains(screen) else { return }
         try? await Task.sleep(for: .seconds(1.5))
         let wanted = ["historyplain": 3, "historylong": 6, "historydone": 8][screen] ?? 0
         guard let item = library.history.first(where: { $0.series.id == "s\(wanted)" }) else { return }
         tapped(item)
+        if screen == "historytour" {
+            // Slow motion, so a recording catches the middle of each move. The last one turns round halfway.
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                for window in scene.windows { window.layer.speed = 0.15 }
+            }
+            let steps: [() -> Void] = [{ openPage(item.series) }, closePage, closeLog, { tapped(item) }, closeLog, { withAnimation(move) { isOpen = true } }]
+            for (index, step) in steps.enumerated() {
+                try? await Task.sleep(for: .seconds(index == 5 ? 1 : 5))
+                step()
+            }
+            return
+        }
         guard ["historypage", "historydone"].contains(screen) else { return }
         try? await Task.sleep(for: .seconds(1))
         openPage(item.series)
@@ -384,7 +396,7 @@ private struct LogPane: View {
         let time = library.summary(item.id)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                top(record, time).frame(minHeight: topHeight, alignment: .top).padding(.bottom, topHeight == nil ? 18 : 0)
+                top(record, time).frame(height: topHeight.map { $0 - 16 }, alignment: .top).padding(.bottom, topHeight == nil ? 18 : 16)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { above = $0 }
                 ForEach(time.days) { day in
                     RowLine()
@@ -413,12 +425,13 @@ private struct LogPane: View {
             if pose.kind == .unfolded {
                 Button(action: open) {
                     CoverArt(url: item.series.coverURL, alignment: .top)
-                        .frame(height: 190).clipShape(.rect(cornerRadius: 22)).contentShape(.rect)
+                        // Gives way to a longer title, so the buttons stay above the crease.
+                        .frame(minHeight: 90, maxHeight: 190).clipShape(.rect(cornerRadius: 22)).contentShape(.rect)
                 }
                 .buttonStyle(.tapOnly).accessibilityLabel("Open the series page").padding(.bottom, 14)
             }
             Text(item.series.title).font(.system(size: size, weight: .bold)).tracking(-0.03 * size).foregroundStyle(palette.ink)
-                .lineLimit(folded ? 3 : 2).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                .lineLimit(folded ? 3 : 2).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Text(progress(record, time)).font(.system(size: 15)).foregroundStyle(palette.sub).lineLimit(2).padding(.top, 6)
             HStack(spacing: 10) {
                 if let next = library.continuing(item) {

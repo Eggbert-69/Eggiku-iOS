@@ -316,7 +316,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
 
     func cardState(_ part: Int) -> EndCard.State {
         if part + 1 < parts.count { return .ready(parts[part + 1].chapter.label) }
-        guard let newer = model.newer else { return .caughtUp }
+        guard let newer = model.newer(than: parts[part].chapter) else { return .caughtUp }
         return model.nextFailed ? .failed(newer.label) : .loading(newer.label)
     }
 

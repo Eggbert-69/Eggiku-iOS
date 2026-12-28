@@ -740,6 +740,7 @@ extension LibraryStore {
                                mark: ReadMark(page: finished ? 11 : 3 + place, pageCount: 12, finished: finished, updatedAt: time))
         }
         history.map(\.id).forEach(retime)
+        readingIndex.series = Set(logs.keys)
         news = [1, 5, 3, 7, 2, 4, 9, 10].enumerated().map { place, index in
             NewChapter(series: DemoSource.series(index), chapter: DemoSource.chapters(index)[0],
                        foundAt: Calendar.current.startOfDay(for: .now).addingTimeInterval(place < 4 ? 60 : -day / 2))

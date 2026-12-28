@@ -111,6 +111,13 @@ final class ReaderModel {
         } catch { if !Task.isCancelled { problem = error.plainMessage } }
     }
 
+    /// The chapter after any chapter, not just this one.
+    func newer(than chapter: Chapter) -> Chapter? {
+        let list = library.records[series.key]?.readable ?? []
+        guard let index = list.firstIndex(where: { $0.id == chapter.id }), index > 0 else { return nil }
+        return list[index - 1]
+    }
+
     private func findNeighbours() {
         let list = library.records[series.key]?.readable ?? []
         guard let index = list.firstIndex(where: { $0.id == chapter.id }) else { return (newer, older) = (nil, nil) }
