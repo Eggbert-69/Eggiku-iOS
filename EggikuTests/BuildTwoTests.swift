@@ -172,18 +172,16 @@ private actor FakeSync: HTTPTransport {
         #expect(await store.mark(ReadMark(page: page, pageCount: 12, finished: finished, updatedAt: time), chapter: Chapter(id: chapterID(number), seriesID: one), series: series(one)))
     }
 
-    @Test func nothingIsSentUntilTurnedOnAndChosen() async {
+    @Test func nothingIsSentUntilTurnedOn() async {
         let (store, sync, fake) = await make()
         await sync.sync(asked: true)
         #expect(await fake.asked == 0)
+        // Saved as safe here, but only what MangaDex confirms takes part.
+        await store.add(series(two))
         await sync.turnOn(address: "sync.example.com", key: "fixture")
-        #expect(sync.isOn && sync.chosen.isEmpty)
-        await sync.sync(asked: true)
-        #expect(await fake.asked == 1)
-        // Only what MangaDex calls safe can be chosen.
-        await sync.choose(two, true)
-        #expect(sync.chosen.isEmpty && sync.problem != nil)
-        #expect(store.entries.count == 1)
+        #expect(sync.isOn && sync.included == [one] && sync.notes[two] != nil)
+        #expect(await fake.pushed.isEmpty)
+        #expect(store.entries.count == 2)
     }
 
     @Test func newerProgressMovesBothWays() async throws {
@@ -193,8 +191,6 @@ private actor FakeSync: HTTPTransport {
         await fake.hold(one, androidTitle(one, read: [2, 3], at: day(1)))
         await fake.hold(two, androidTitle(two, read: [1], at: day(1)))
         await sync.turnOn(address: "sync.example.com", key: "fixture")
-        await sync.choose(one, true)
-        await sync.sync(asked: true)
         #expect(sync.problem == nil && sync.lastSync != nil)
         let marks = try #require(store.records[series(one).key]?.marks)
         #expect(marks[chapterID(1)]?.page == 5 && marks[chapterID(2)]?.finished == true && marks[chapterID(3)]?.finished == true)
@@ -211,13 +207,36 @@ private actor FakeSync: HTTPTransport {
         #expect(await fake.pushed.last?.chapters.first?.version == 10)
     }
 
+    @Test func theWholeLibrarySyncsByItself() async throws {
+        let (store, sync, fake) = await make()
+        let ids = (0..<60).map { String(format: "%08d-2222-3333-4444-555555555555", 10_000_000 + $0) }
+        for id in ids { await store.add(series(id)) }
+        for id in [one] + ids { await fake.hold(id, androidTitle(id, read: [1], at: day(1))) }
+        await sync.turnOn(address: "sync.example.com", key: "fixture")
+        #expect(sync.problem == nil && sync.included == Set([one] + ids) && sync.notes.isEmpty)
+        for id in [one] + ids { #expect(store.records[series(id).key]?.marks[chapterID(1)]?.finished == true) }
+        #expect(await fake.pushed.isEmpty)
+
+        // One added later joins without being asked.
+        let later = "10000099-2222-3333-4444-555555555555"
+        await store.add(series(later))
+        await sync.sync()
+        #expect(sync.included.contains(later) && sync.notes == [later: "Not in your synced Android library yet"])
+
+        // Reading one series only asks about that one: a check, a look and a send.
+        await read(store, 2, page: 5, at: day(3))
+        let asked = await fake.asked
+        await sync.sync(only: [one])
+        #expect(await fake.asked - asked == 3)
+        #expect(await fake.pushed.map(\.url) == ["/manga/\(one)"])
+        #expect(sync.notes.count == 1 && store.entries.count == 62)
+    }
+
     @Test func aTitleMissingThereStaysHere() async {
         let (store, sync, fake) = await make()
         await read(store, 1, page: 5, at: day(3))
         await fake.hold(one, androidTitle(one, read: []))
         await sync.turnOn(address: "sync.example.com", key: "fixture")
-        await sync.choose(one, true)
-        await sync.sync(asked: true)
         let before = await fake.pushed.count
         await fake.hold(one, nil)
         await read(store, 1, page: 7, at: day(4))
@@ -231,7 +250,6 @@ private actor FakeSync: HTTPTransport {
         let (store, sync, fake) = await make()
         await fake.hold(one, androidTitle(one, read: []))
         await sync.turnOn(address: "sync.example.com", key: "fixture")
-        await sync.choose(one, true)
         await fake.goOffline(true)
         await read(store, 1, page: 5, at: day(3))
         await sync.sync()
@@ -246,24 +264,23 @@ private actor FakeSync: HTTPTransport {
         #expect(await fake.pushed.count == 1)
     }
 
-    @Test func aNewServerNeedsItsOwnKeyAndChoices() async {
+    @Test func aNewServerNeedsItsOwnKey() async {
         let (_, sync, fake) = await make()
         await sync.turnOn(address: "sync.example.com", key: "fixture")
-        await sync.choose(one, true)
         sync.turnOff()
         let asked = await fake.asked
         await sync.turnOn(address: "other.example.com", key: "")
         #expect(!sync.isOn && sync.problem != nil)
         #expect(await fake.asked == asked)
-        // The same server remembers both.
+        // The same server remembers it.
         await sync.turnOn(address: "sync.example.com", key: "")
-        #expect(sync.isOn && sync.chosen == [one])
+        #expect(sync.isOn && sync.included == [one])
         sync.turnOff()
         await sync.turnOn(address: "other.example.com", key: "second")
-        #expect(sync.isOn && sync.chosen.isEmpty)
+        #expect(sync.isOn && sync.included == [one])
     }
 
-    @Test func damagedChoicesPauseSync() async throws {
+    @Test func aDamagedRecordPausesSync() async throws {
         let folder = temporary()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let damaged = Data("{\"chosen\":".utf8)

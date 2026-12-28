@@ -69,11 +69,11 @@ struct HomeServerScreen: View {
 }
 
 struct SyncScreen: View {
+    @Environment(LibraryStore.self) private var library
     @Environment(SyncStore.self) private var sync
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
     @State private var key = ""
-    @State private var checking: String?
 
     var body: some View {
         NavigationStack {
@@ -95,42 +95,50 @@ struct SyncScreen: View {
                 .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             SecureField("API key", text: $key, prompt: sync.hasKey ? Text("Saved") : nil)
         } footer: {
-            Text("Uses your own SyncYomi server. Try it with a test library first. The key stays in this iPhone's keychain.")
+            Text("Uses your own SyncYomi server. The key stays in this iPhone's keychain.")
         }
         Section {
             Button { Task { await sync.turnOn(address: address, key: key); if sync.isOn { key = "" } } } label: { WorkingLabel("Turn on", isWorking: sync.isSyncing) }
                 .disabled(sync.isSyncing || address.isEmpty || (key.isEmpty && !sync.hasKey))
             if sync.hasKey { Button("Forget API key", role: .destructive) { sync.turnOff(forgetKey: true) } }
-        } footer: { Text("Nothing syncs until you choose series.") }
+        } footer: { Text("Turning this on syncs what you've read in every series it can, now and as you add more. It's a good idea to save a Library backup first.") }
     }
 
     @ViewBuilder private var status: some View {
         Section {
             LabeledContent("Server", value: sync.address)
             LabeledContent("Last sync") { if let date = sync.lastSync { Text(date, format: .relative(presentation: .named)) } else { Text("Not yet") } }
-            Button { Task { await sync.sync(asked: true) } } label: { WorkingLabel("Sync now", isWorking: sync.isSyncing) }.disabled(sync.isSyncing || sync.chosen.isEmpty)
+            Button { Task { await sync.sync(asked: true) } } label: { WorkingLabel("Sync now", isWorking: sync.isSyncing) }.disabled(sync.isSyncing || sync.candidates.isEmpty)
             Button("Turn off", role: .destructive) { sync.turnOff() }
         }
     }
 
-    private var series: some View {
+    @ViewBuilder private var series: some View {
+        let ready = sync.candidates.filter { sync.included.contains($0.series.id) && sync.notes[$0.series.id] == nil }.count
+        let others = library.entries.count - sync.candidates.count
         Section {
-            ForEach(sync.candidates) { entry in
-                let id = entry.series.id
-                Toggle(isOn: Binding(get: { sync.chosen.contains(id) }, set: { on in
-                    checking = id
-                    Task { await sync.choose(id, on); checking = nil }
-                })) {
-                    Text(entry.series.title)
-                    if let note = sync.notes[id] { Text(note) }
-                }
-                .tint(.green).disabled(checking != nil)
+            LabeledContent("Series syncing", value: ready, format: .number)
+            if !waiting.isEmpty {
+                NavigationLink { waitingList } label: { LabeledContent("Not syncing yet", value: waiting.count, format: .number) }
             }
-            if sync.candidates.isEmpty { Text("Add a MangaDex series to your library first.").foregroundStyle(.secondary) }
-        } header: { Text("Series to sync") } footer: {
-            Text("Up to \(SafeSeries.syncLimit), each confirmed with MangaDex as not adult. Sync shares what you've read. It never adds or removes series, so add a series on Android first.")
+            if others > 0 { LabeledContent("Can't sync", value: others, format: .number) }
+        } footer: {
+            Text("Every MangaDex series that isn't adult syncs by itself, including ones you add later. Other sources can't sync yet. Sync shares what you've read, and never adds or removes series on either phone.")
         }
     }
+
+    private var waiting: [LibraryEntry] { sync.candidates.filter { sync.notes[$0.series.id] != nil } }
+
+    private var waitingList: some View {
+        List(waiting) { entry in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.series.title)
+                Text(sync.notes[entry.series.id] ?? "").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Not syncing yet").navigationBarTitleDisplayMode(.inline)
+    }
+
 }
 
 struct RestoreScreen: View {
