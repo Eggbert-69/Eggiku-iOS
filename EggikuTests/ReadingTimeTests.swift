@@ -126,7 +126,7 @@ struct ReadingSummaryTests {
         try await library.refresh(series)
         #expect(await library.mark(ReadMark(page: 4, pageCount: 12, updatedAt: noon.addingTimeInterval(-9)), chapter: DemoSource.chapters(0)[600], series: series))
         await library.keep(session(1, 100, at: .now), series: series, done: true)
-        let android = [ReadSession.fromAndroid("s0-c1", number: "1", title: nil, start: noon, seconds: 240), .fromAndroid("s0-c2", number: "2", title: nil, start: noon, seconds: 60)]
+        let android: [ReadSession] = [.fromAndroid("s0-c1", number: "1", title: nil, start: noon, seconds: 240), .fromAndroid("s0-c2", number: "2", title: nil, start: noon, seconds: 60)]
         let progress = library.records[key]?.marks
         #expect(await library.bring(android, lastVisit: (DemoSource.chapters(0)[0], noon), rating: 4, to: key))
         #expect(await library.bring(android, lastVisit: (DemoSource.chapters(0)[0], noon), rating: 2, to: key) == false)

@@ -16,7 +16,7 @@ enum Demo {
     static var isOn: Bool { screen != nil }
     /// The Library partway down.
     static var isScrolled: Bool { screen == "scrolled" }
-    static var tab: AppTab? { screen.flatMap { $0.contains("history") ? .history : AppTab($0) } }
+    static var tab: AppTab? { screen.flatMap { $0.contains("history") ? .history : AppTab(rawValue: $0) } }
 
     static func settings() -> AppSettings {
         let defaults = UserDefaults(suiteName: "demo")!
