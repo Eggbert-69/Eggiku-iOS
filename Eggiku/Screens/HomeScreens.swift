@@ -139,6 +139,7 @@ struct RestoreScreen: View {
     @State private var restore = BackupRestore()
     @State private var warning: BackupChoices.Title?
     @State private var confirmingAll = false
+    @State private var confirmingBackupOnly = false
     @State private var unratedOnly = false
     @State private var picksFile = false
     @State private var filter = ""
@@ -192,6 +193,20 @@ struct RestoreScreen: View {
     private var progress: some View {
         Section {
             LabeledContent("Restored", value: restore.restoredCount, format: .number)
+            let blocked = restore.backupOnlyIDs
+            if !blocked.isEmpty {
+                Text("1Manga.co blocked live checks. Retry with Restore or save the selected entries from Android.")
+                Button("Import from backup only (\(blocked.count))") { confirmingBackupOnly = true }
+                    .disabled(restore.isRestoring || restore.isReading)
+                    .alert("Import without live checks?", isPresented: $confirmingBackupOnly) {
+                        Button("Import \(blocked.count) now") {
+                            Task { await restore.importBackupOnly(blocked, into: library) }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("This saves selected 1Manga.co titles, categories and progress, including selections hidden by search. Android adult tags are excluded. Ratings could not be verified and adult content may be present. Covers and chapters may be unavailable.")
+                    }
+            }
             if !restore.unrated.isEmpty {
                 Toggle("Unrated only (\(restore.unrated.count))", isOn: $unratedOnly)
                 let count = restore.pendingUnrated.count

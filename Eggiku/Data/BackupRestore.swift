@@ -20,6 +20,32 @@ final class BackupRestore {
     private(set) var unrated: Set<String> = []
     private(set) var excluded: Set<String> = []
 
+    private var blockedOneManga: Set<String> = []
+
+    var backupOnlyIDs: Set<String> {
+        blockedOneManga.intersection(picked).subtracting(excluded)
+    }
+
+    /// Only the separate warning can authorize this import. No URLs from the file are opened.
+    func importBackupOnly(_ approved: Set<String>, into library: LibraryStore) async {
+        guard !isReading, !isRestoring, let choices, !approved.isEmpty, approved == backupOnlyIDs else { return }
+        let titles = choices.titles.filter { $0.catalog == .oneManga && approved.contains($0.id) }
+        guard titles.count == approved.count else { return }
+        isRestoring = true
+        defer { isRestoring = false }
+        let arrivals = titles.map { title in
+            results[title.id] = .working
+            let series = Series(id: title.seriesID, sourceID: title.catalog.sourceID, title: title.title,
+                                rating: .suggestive, layout: .strip)
+            return LibraryStore.Arrival(series: series, marks: Self.marks(title), categories: title.categories,
+                                        lastRead: title.history.values.max())
+        }
+        let saved = await library.restore(arrivals)
+        for (title, arrival) in zip(titles, arrivals) {
+            finish(title.id, saved.contains(arrival.series.key))
+        }
+    }
+
     func canSelectAll(_ id: String) -> Bool {
         results[id] != .restored && !unrated.contains(id) && !excluded.contains(id)
     }
@@ -47,6 +73,8 @@ final class BackupRestore {
     }
 
     func open(_ url: URL) async {
+        guard !isRestoring, !isReading else { return }
+        blockedOneManga = []
         isReading = true
         choices = nil
         unrated = []
@@ -84,7 +112,10 @@ final class BackupRestore {
         isRestoring = true
         defer { isRestoring = false }
         let titles = choices.titles.filter { picked.contains($0.id) && results[$0.id] != .restored }
-        for title in titles { results[title.id] = .waiting }
+        for title in titles {
+            blockedOneManga.remove(title.id)
+            results[title.id] = .waiting
+        }
         for catalog in AndroidCatalog.allCases {
             let batch = titles.filter { $0.catalog == catalog }
             guard !batch.isEmpty else { continue }
@@ -129,7 +160,7 @@ final class BackupRestore {
 
     private func finish(_ id: String, _ saved: Bool) {
         results[id] = saved ? .restored : .skipped("Couldn't be saved")
-        if saved { picked.remove(id); unrated.remove(id) }
+        if saved { picked.remove(id); unrated.remove(id); blockedOneManga.remove(id) }
     }
 
     private func restoreDirect(_ titles: [BackupChoices.Title], from source: DirectSource, into library: LibraryStore) async {
@@ -164,6 +195,16 @@ final class BackupRestore {
                     picked.remove(title.id)
                     unrated.remove(title.id)
                     continue
+                }
+                if let failure = error as? SourceError, failure == .blocked, title.catalog == .oneManga {
+                    // The site refused the batch. Do not retry every remaining request.
+                    for pending in titles[index...] {
+                        results[pending.id] = .skipped("1Manga.co refused the live check")
+                        if source.valid(pending.seriesID) && !pending.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            blockedOneManga.insert(pending.id)
+                        }
+                    }
+                    return
                 }
                 // One blocked catalog must not prevent other sources from restoring.
                 if let failure = error as? SourceError, failure == .badResponse { continue }

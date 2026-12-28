@@ -49,3 +49,28 @@ private func item(_ source: AndroidCatalog, _ path: String, tags: [String] = [])
     #expect(AndroidCatalog.atsumaru.chapterID("other/ch", seriesID: "bk") == nil)
     #expect(AndroidCatalog.oneManga.chapterID("/elsewhere/chapter-10", seriesID: "book") == nil)
 }
+
+@Test func alternateExtensionIDsKeepNativeKeysAndValidateNames() throws {
+    let variants: [(Int64, AndroidCatalog, String, String, String)] = [
+        (2_900_023_289_777_642_714, .mangaDemon, "/manga/book", "/chaptered.php?manga=9&chapter=2", "9/2"),
+        (2_327_480_808_438_768_017, .atsumaru, "book", "book/ch", "book/ch"),
+    ]
+    for (source, catalog, path, chapter, expected) in variants {
+        var backup = AndroidBackup()
+        backup.sourceNames[source] = catalog.name + " (EN)"
+        backup.sourceNames[catalog.rawValue] = catalog.name
+        var title = item(catalog, path)
+        title.source = source
+        backup.titles = [title, item(catalog, path)]
+        let choices = BackupChoices(backup)
+        let match = try #require(choices.titles.first)
+        #expect(choices.titles.count == 1 && choices.unreadable == 1)
+        #expect(match.catalog == catalog && match.seriesID == "book")
+        #expect(match.catalog.chapterID(chapter, seriesID: match.seriesID) == expected)
+        #expect(AndroidCatalog(source: source, label: "MangaDex") == nil)
+        #expect(AndroidCatalog(source: source, label: catalog.name + " NSFW") == nil)
+        title.genres = ["Adult"]
+        backup.titles = [title]
+        #expect(BackupChoices(backup).adult == 1)
+    }
+}

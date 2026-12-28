@@ -24,6 +24,53 @@ private nonisolated struct RestoreFixture: HTTPTransport {
 }
 
 @MainActor struct RestoreSourceTests {
+    @Test func backupOnlyNeedsSeparateApprovalAndPreservesMarks() async throws {
+        let catalog = AndroidCatalog.oneManga
+        var backup = WireWriter()
+        var source = WireWriter()
+        source.text(1, catalog.name)
+        source.number(2, catalog.rawValue)
+        backup.data(101, source.bytes)
+        for name in ["first", "second", "restricted"] {
+            var title = WireWriter()
+            title.number(1, catalog.rawValue)
+            title.text(2, "/manga/" + name)
+            title.text(3, name)
+            if name == "restricted" { title.text(7, "Adult") }
+            var chapter = WireWriter()
+            chapter.text(1, "/" + name + "/chapter-3")
+            chapter.number(6, 7)
+            title.data(16, chapter.bytes)
+            backup.data(1, title.bytes)
+        }
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "test.tachibk")
+        try Data(backup.bytes).write(to: file)
+        let registry = SourceRegistry(all: [DirectSource(provider: .oneManga, transport: RestoreFixture())])
+        let store = LibraryStore(folder: folder, sources: registry)
+        let restore = BackupRestore()
+        await restore.open(file)
+        #expect(restore.choices?.adult == 1)
+        #expect(restore.backupOnlyIDs.isEmpty)
+        await restore.restorePicked(into: store)
+        let both = restore.backupOnlyIDs
+        #expect(both.count == 2 && restore.unrated.isEmpty)
+        restore.confirmAllUnrated()
+        #expect(store.entries.isEmpty)
+        restore.pick(["\(catalog.rawValue)|second"], false)
+        await restore.importBackupOnly(both, into: store)
+        #expect(store.entries.isEmpty)
+        await restore.importBackupOnly(restore.backupOnlyIDs, into: store)
+        let entry = try #require(store.entries.first)
+        #expect(store.entries.count == 1 && entry.series.id == "first")
+        #expect(entry.series.sourceID == HomeProvider.oneManga.sourceID)
+        #expect(store.records[entry.id]?.marks["first/3"]?.page == 7)
+        #expect(restore.restoredCount == 1 && restore.backupOnlyIDs.isEmpty)
+        await restore.open(file)
+        #expect(restore.backupOnlyIDs.isEmpty)
+    }
+
     @Test func sameSourceRestoreChecksRatingsKeepsProgressAndSurvivesABlockedSite() async throws {
         var backup = WireWriter()
         for catalog in [AndroidCatalog.oneManga, .atsumaru] {
@@ -131,12 +178,13 @@ private nonisolated struct RestoreFixture: HTTPTransport {
 
 private nonisolated struct HTMLRestoreFixture: HTTPTransport {
     let extra: String
+    var name = "Sample"
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         guard let url = request.url, url.path == "/manga/book",
               let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
         else { throw SourceError.notFound }
-        return (Data((#"<meta property="og:title" content="Sample">"# + extra).utf8), response)
+        return (Data((#"<meta property="og:title" content="\#(name)">"# + extra).utf8), response)
     }
 }
 
@@ -154,6 +202,20 @@ private nonisolated struct HTMLRestoreFixture: HTTPTransport {
         backup.data(1, title.bytes)
         let choices = BackupChoices(try AndroidBackup(data: Data(backup.bytes)))
         return try #require(choices.titles.first)
+    }
+
+    @Test func brandedTitleMatchesOnlyTheOriginalSeries() async throws {
+        let source = DirectSource(provider: .oneManga, transport: HTMLRestoreFixture(extra: "", name: "Sample - 1Manga.co"))
+        let title = try choice("Sample")
+        await #expect(throws: RestoreCheck.unrated) { try await source.restoreSeries(title) }
+        let approved = try await source.restoreSeries(title, allowUnrated: true)
+        #expect(approved?.title == "Sample")
+    }
+
+    @Test func plainMangaDemonGenresAreChecked() async throws {
+        let extra = #"<div class="genres-list"><li>Action</li><li>Adult</li></div>"#
+        let source = DirectSource(provider: .mangaDemon, transport: HTMLRestoreFixture(extra: extra))
+        await #expect(throws: RestoreCheck.adult) { try await source.htmlDetails("book", restoring: true) }
     }
 
     @Test func approvalCannotOverrideChangedTitleOrAdultTags() async throws {
