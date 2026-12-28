@@ -56,7 +56,7 @@ struct EggikuApp: App {
     }
 }
 
-enum AppTab: String { case library, new, history, browse }
+enum AppTab: String { case library, history, browse, new }
 
 struct RootView: View {
     @Environment(AppSettings.self) private var settings
@@ -70,9 +70,9 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("Library", systemImage: "books.vertical", value: .library) { ScreenStack { LibraryScreen() } }
-            Tab("New", systemImage: "bell", value: .new) { ScreenStack { NewScreen() } }
             Tab("History", systemImage: "clock.arrow.circlepath", value: .history) { ScreenStack { HistoryScreen() } }
             Tab("Browse", systemImage: "square.grid.2x2", value: .browse) { ScreenStack { BrowseScreen() } }
+            Tab("New", systemImage: "bell", value: .new) { ScreenStack { NewScreen() } }
         }
         .toolbarVerticalBehavior(.disabled)
         .tint(settings.glass.palette.ink)

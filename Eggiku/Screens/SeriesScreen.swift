@@ -3,7 +3,7 @@ import EggikuSuwayomi
 import SwiftUI
 
 enum ChapterOrder: String, CaseIterable {
-    case newestRead = "Newest read first", newest = "Newest first", oldest = "Oldest first"
+    case newest = "Newest first", oldest = "Oldest first", newestRead = "Latest read first"
 }
 
 struct SeriesScreen: View {
@@ -14,7 +14,7 @@ struct SeriesScreen: View {
     @Environment(\.actions) private var actions
     @Environment(\.colorScheme) private var scheme
     var series: Series
-    @AppStorage("chapters.order") private var order = ChapterOrder.newestRead
+    @AppStorage("chapters.sort") private var order = ChapterOrder.newest
     @State private var namesCategory = false
     @State private var categoryName = ""
     @State private var unreadOnly = false
