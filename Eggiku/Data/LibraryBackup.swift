@@ -21,13 +21,16 @@ nonisolated struct LibraryBackup: Codable, Sendable {
     var items: [Item]
     var news: [NewChapter]
     var history: [HistoryItem]?
+    /// In your order. Older backups don't have this.
+    var categories: [String]?
 
     func data() throws -> Data { try JSONEncoder().encode(self) }
 
-    init(items: [Item], news: [NewChapter], history: [HistoryItem]) {
+    init(items: [Item], news: [NewChapter], history: [HistoryItem], categories: [String]? = nil) {
         self.items = items
         self.news = news
         self.history = history
+        self.categories = categories
     }
 
     init(data: Data) throws {

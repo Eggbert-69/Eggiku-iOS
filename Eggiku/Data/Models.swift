@@ -49,6 +49,8 @@ nonisolated struct LibraryEntry: Codable, Hashable, Identifiable, Sendable {
 
     var id: SeriesKey { series.key }
     var left: Int { max(0, total - read) }
+    /// The line under a cover.
+    var status: String { total == 0 ? "No chapters" : left == 0 ? "Caught up" : "\(left) left" }
     var progress: Double { total == 0 ? 0 : Double(read) / Double(total) }
 }
 

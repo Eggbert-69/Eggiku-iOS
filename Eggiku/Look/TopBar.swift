@@ -14,11 +14,12 @@ private struct TopBar<Bar: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .top, spacing: spacing) {
-                bar.background { BarBack().opacity(isOver ? 1 : 0).ignoresSafeArea(edges: .top) }
-            }
+            // Before the bar is added, so a row that scrolls sideways inside it isn't the one being watched.
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 3 } action: { _, over in
                 withAnimation(Motion.quick) { isOver = over }
+            }
+            .safeAreaInset(edge: .top, spacing: spacing) {
+                bar.background { BarBack().opacity(isOver ? 1 : 0).ignoresSafeArea(edges: .top) }
             }
     }
 }

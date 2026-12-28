@@ -222,13 +222,13 @@ struct CoverTile: View {
                     .zoomSource(zoomID, cornerRadius: 13)
                 Text(entry.series.title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.top, 7)
                     .foregroundStyle(palette.ink)
-                Text("\(entry.left) left").font(.caption).foregroundStyle(palette.sub)
+                Text(entry.status).font(.caption).foregroundStyle(palette.sub)
             }
         }
         .buttonStyle(.tapOnly)
         .contextMenu { SeriesMenu(series: entry.series, library: library, downloads: downloads) { actions.read(entry.series, $0, zoomID) } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(entry.series.title), \(entry.left) left")
+        .accessibilityLabel("\(entry.series.title), \(entry.status)")
         .accessibilityAddTraits(.isButton)
     }
 }

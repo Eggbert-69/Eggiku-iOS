@@ -10,6 +10,8 @@ final class LibraryStore {
     /// One line per series, newest first. Clearing it never touches your progress.
     private(set) var history: [HistoryItem] = []
     private(set) var records: [SeriesKey: SeriesRecord] = [:]
+    /// The order you put your categories in. It also keeps ones with nothing in them yet.
+    private(set) var categoryOrder: [String] = []
     private(set) var loaded = false
     var problem: String?
     /// Something about your saved data that you should know straight away.
@@ -38,6 +40,7 @@ final class LibraryStore {
         let task = Task {
             entries = await open([LibraryEntry].self, "library.json") ?? []
             news = await open([NewChapter].self, "new.json") ?? []
+            categoryOrder = await open([String].self, "categories.json") ?? []
             if let hero { _ = await record(for: hero.series) }
             if let saved = await open([HistoryItem].self, "history.json") { history = saved } else { await startHistory() }
             loaded = true
@@ -111,9 +114,12 @@ final class LibraryStore {
     }
 
     var categories: [String] {
-        let all = Set(entries.flatMap(\.categories)).subtracting(["Favorites"]).sorted()
-        return ["Favorites"] + all
+        let kept = categoryOrder.contains(Self.favorites) ? categoryOrder : [Self.favorites] + categoryOrder
+        return kept + Set(entries.flatMap(\.categories)).subtracting(kept).sorted()
     }
+
+    /// Where a series goes when it isn't in anything else, so it can't be renamed or deleted.
+    static let favorites = "Favorites"
 
     func entry(_ key: SeriesKey) -> LibraryEntry? { entries.first { $0.id == key } }
     func contains(_ key: SeriesKey) -> Bool { entries.contains { $0.id == key } }
@@ -146,10 +152,12 @@ final class LibraryStore {
         return list[max(0, index - count + 1)...index].reversed()
     }
 
-    func remove(_ key: SeriesKey) async {
+    func remove(_ key: SeriesKey) async { await remove([key]) }
+
+    func remove(_ keys: Set<SeriesKey>) async {
         await load()
-        entries.removeAll { $0.id == key }
-        news.removeAll { $0.series.key == key }
+        entries.removeAll { keys.contains($0.id) }
+        news.removeAll { keys.contains($0.series.key) }
         await saveIndex()
     }
 
@@ -188,10 +196,11 @@ final class LibraryStore {
         await saveIndex()
     }
 
-    func refreshLibrary() async {
+    /// Checks everything, or just one category.
+    func refreshLibrary(in category: String? = nil) async {
         problem = nil
         var failures = 0
-        for entry in entries {
+        for entry in entries where category == nil || entry.categories.contains(category!) {
             if Task.isCancelled { return }
             do { try await refresh(entry.series) } catch is CancellationError { return } catch { failures += 1 }
         }
@@ -279,13 +288,73 @@ final class LibraryStore {
     }
 
     /// A series always stays in at least one category, so it can't disappear from view.
-    func setCategory(_ name: String, _ on: Bool, key: SeriesKey) async {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, let index = entries.firstIndex(where: { $0.id == key }) else { return }
-        entries[index].categories.removeAll { $0 == name }
-        if on { entries[index].categories.append(name) }
-        if entries[index].categories.isEmpty { entries[index].categories = ["Favorites"] }
+    func setCategory(_ name: String, _ on: Bool, key: SeriesKey) async { await setCategory(name, on, keys: [key]) }
+
+    func setCategory(_ name: String, _ on: Bool, keys: Set<SeriesKey>) async {
+        await load()
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let all = categories
+        // "weekend" goes in "Weekend" rather than making a second one.
+        guard let name = all.first(where: { $0 == typed }) ?? all.first(where: { $0.caseInsensitiveCompare(typed) == .orderedSame }) ?? freeName(typed) else { return }
+        if on, !all.contains(name) { await arrangeCategories(all + [name]) }
+        for index in entries.indices where keys.contains(entries[index].id) {
+            entries[index].categories.removeAll { $0 == name }
+            if on { entries[index].categories.append(name) }
+            if entries[index].categories.isEmpty { entries[index].categories = [Self.favorites] }
+        }
         await saveIndex()
+    }
+
+    /// The name tidied up, or nil if it's empty or already taken.
+    func freeName(_ text: String, replacing old: String? = nil) -> String? {
+        let name = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        guard !name.isEmpty, name.caseInsensitiveCompare("All") != .orderedSame,
+              !categories.contains(where: { $0 != old && $0.caseInsensitiveCompare(name) == .orderedSame }) else { return nil }
+        return name
+    }
+
+    /// Makes an empty category.
+    func addCategory(_ text: String) async {
+        await load()
+        guard let name = freeName(text) else { return }
+        await arrangeCategories(categories + [name])
+    }
+
+    func renameCategory(_ old: String, to text: String) async {
+        await load()
+        guard old != Self.favorites, categories.contains(old), let name = freeName(text, replacing: old), name != old else { return }
+        let order = categories.map { $0 == old ? name : $0 }
+        for index in entries.indices { entries[index].categories = entries[index].categories.map { $0 == old ? name : $0 } }
+        await arrangeCategories(order)
+        await saveIndex()
+    }
+
+    /// Series that were only in this category go to Favorites. Nothing leaves your library.
+    func deleteCategory(_ name: String) async {
+        await load()
+        guard name != Self.favorites else { return }
+        let order = categories.filter { $0 != name }
+        for index in entries.indices where entries[index].categories.contains(name) {
+            entries[index].categories.removeAll { $0 == name }
+            if entries[index].categories.isEmpty { entries[index].categories = [Self.favorites] }
+        }
+        await arrangeCategories(order)
+        await saveIndex()
+    }
+
+    func arrangeCategories(_ names: [String]) async {
+        categoryOrder = names
+        revision += 1
+        let revision = revision
+        do { try await files.save(names, "categories.json", revision: revision) } catch {
+            problem = "Your categories couldn't be saved"
+            warning = problem
+        }
+    }
+
+    /// Series in Favorites that are also in another category.
+    var sortedFavorites: Set<SeriesKey> {
+        Set(entries.filter { $0.categories.contains(Self.favorites) && $0.categories.count > 1 }.map(\.id))
     }
 
     /// Adds a series from a backup. What's already here is kept unless the backup is newer, and finished stays finished.
@@ -301,7 +370,8 @@ final class LibraryStore {
                 record.marks[id] = mark
             }
             records[key] = record
-            if !contains(key) { entries.append(LibraryEntry(series: arrival.series)) }
+            // A new arrival goes where it was before, and in Favorites only if it wasn't in anything.
+            if !contains(key) { entries.append(LibraryEntry(series: arrival.series, categories: arrival.categories.isEmpty ? [Self.favorites] : [])) }
             if let index = entries.firstIndex(where: { $0.id == key }) {
                 for name in arrival.categories where !entries[index].categories.contains(name) { entries[index].categories.append(name) }
                 if let lastRead = arrival.lastRead { entries[index].lastReadAt = max(entries[index].lastReadAt ?? .distantPast, lastRead) }
@@ -327,12 +397,13 @@ final class LibraryStore {
         do {
             _ = try await files.load([LibraryEntry].self, "library.json")
             _ = try await files.load([NewChapter].self, "new.json")
+            _ = try await files.load([String].self, "categories.json")
             var items: [LibraryBackup.Item] = []
             for entry in entries {
                 let saved = try await files.load(SeriesRecord.self, "series/\(entry.id.fileName).json")
                 items.append(LibraryBackup.Item(entry: entry, record: records[entry.id] ?? saved ?? SeriesRecord()))
             }
-            return LibraryBackup(items: items, news: news, history: history)
+            return LibraryBackup(items: items, news: news, history: history, categories: categories)
         } catch { throw LibraryBackup.Failure.damagedLibrary }
     }
 
@@ -355,7 +426,7 @@ final class LibraryStore {
                 if let last = item.entry.lastReadAt { entries[index].lastReadAt = max(entries[index].lastReadAt ?? .distantPast, last) }
             } else {
                 var entry = item.entry
-                if entry.categories.isEmpty { entry.categories = ["Favorites"] }
+                if entry.categories.isEmpty { entry.categories = [Self.favorites] }
                 entries.append(entry)
             }
             recount(key)
@@ -370,6 +441,8 @@ final class LibraryStore {
         }
         history = Array(history.sorted { $0.readAt > $1.readAt }.prefix(300))
         saved = await saveHistory() && saved
+        let order = categoryOrder + (backup.categories ?? []).filter { !categoryOrder.contains($0) }
+        if order != categoryOrder { await arrangeCategories(order) }
         return await saveIndex() && saved
     }
 
@@ -444,9 +517,10 @@ extension LibraryStore {
             }
             records[series.key] = record
             entries.append(LibraryEntry(
-                series: series, lastReadAt: .now.addingTimeInterval(-Double(index) * 3600),
+                series: series, categories: [["Favorites"], ["Up next"], ["Weekend", "Favorites"]][index % 3], lastReadAt: .now.addingTimeInterval(-Double(index) * 3600),
                 total: DemoSource.counts[index], read: DemoSource.read[index], nextLabel: record.next?.label))
         }
+        categoryOrder = ["Favorites", "Up next", "Weekend", "Finished"]
         history = [0, 5, 2, 3, 7, 1, 9].enumerated().map { place, index in
             let read = DemoSource.read[index], chapters = DemoSource.chapters(index)
             let finished = [2, 3, 1].contains(index)

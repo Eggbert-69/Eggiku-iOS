@@ -9,7 +9,7 @@ import UIKit
 @MainActor @Suite(.serialized) struct InnerScreens {
     private static let portrait = CGSize(width: 669, height: 951)
 
-    @Test(arguments: ["library", "scrolled", "series", "about", "source", "reader", "end", "options", "new", "history", "browse", "settings"])
+    @Test(arguments: ["library", "select", "search", "categories", "sort", "scrolled", "series", "about", "source", "reader", "end", "options", "new", "history", "browse", "settings"])
     func open(screen: String) async throws { try await draw(screen, size: Self.portrait, name: "inner-\(screen)") }
 
     /// Every line in Settings that opens something.
@@ -48,7 +48,7 @@ import UIKit
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        try await Task.sleep(for: .seconds(["options", "about", "end"].contains(screen) || screen.hasPrefix("settings-") ? 5 : 3.5))
+        try await Task.sleep(for: .seconds(["options", "about", "end", "categories", "sort"].contains(screen) || screen.hasPrefix("settings-") ? 5 : 3.5))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
