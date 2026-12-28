@@ -14,6 +14,7 @@ private nonisolated struct RestoreFixture: HTTPTransport {
         case "book": json = #"{"mangaPage":{"id":"book","title":"Sample","isAdult":false}}"#
         case "adult": json = #"{"mangaPage":{"id":"adult","title":"Sample","isAdult":true}}"#
         case "tag": json = #"{"mangaPage":{"id":"tag","title":"Sample","isAdult":false,"tags":[{"name":"Adult"}]}}"#
+        case "second": json = #"{"mangaPage":{"id":"second","title":"Sample","tags":["Suggestive"]}}"#
         case "unknown": json = #"{"mangaPage":{"id":"unknown","title":"Sample"}}"#
         default: throw SourceError.notFound
         }
@@ -30,7 +31,7 @@ private nonisolated struct RestoreFixture: HTTPTransport {
             source.text(1, catalog.name)
             source.number(2, catalog.rawValue)
             backup.data(101, source.bytes)
-            for name in (catalog == .oneManga ? ["book"] : ["book", "adult", "tag", "unknown"]) {
+            for name in (catalog == .oneManga ? ["book"] : ["book", "adult", "tag", "unknown", "second"]) {
                 var title = WireWriter()
                 title.number(1, catalog.rawValue)
                 title.text(2, "/manga/" + name)
@@ -53,7 +54,7 @@ private nonisolated struct RestoreFixture: HTTPTransport {
         let store = LibraryStore(folder: folder, sources: registry)
         let restore = BackupRestore()
         await restore.open(file)
-        #expect(restore.picked.count == 5)
+        #expect(restore.picked.count == 6)
         await restore.restorePicked(into: store)
         #expect(restore.restoredCount == 1)
         #expect(restore.picked.count == 1)
@@ -67,7 +68,8 @@ private nonisolated struct RestoreFixture: HTTPTransport {
         let unknown = "\(AndroidCatalog.atsumaru.rawValue)|unknown"
         let adult = "\(AndroidCatalog.atsumaru.rawValue)|adult"
         let tagged = "\(AndroidCatalog.atsumaru.rawValue)|tag"
-        #expect(restore.unrated == [unknown])
+        let second = "\(AndroidCatalog.atsumaru.rawValue)|second"
+        #expect(restore.unrated == [unknown, second])
         #expect(restore.results[unknown] == .needsReview)
         #expect(restore.excluded == [adult, tagged])
         restore.pick([unknown, adult, tagged], true)
@@ -77,6 +79,7 @@ private nonisolated struct RestoreFixture: HTTPTransport {
         #expect(restore.picked.isDisjoint(with: [adult, tagged]))
         restore.confirmUnrated(unknown)
         #expect(restore.picked.contains(unknown))
+        #expect(restore.pendingUnrated == [second])
         restore.pick([unknown], false)
         restore.pick([unknown], true)
         #expect(!restore.picked.contains(unknown))
@@ -85,10 +88,17 @@ private nonisolated struct RestoreFixture: HTTPTransport {
         #expect(restore.unrated.isEmpty)
         await restore.restorePicked(into: store)
         #expect(store.entries.count == 1)
-        restore.confirmUnrated(unknown)
+        #expect(restore.pendingUnrated == [unknown, second])
+        restore.pick(Array(restore.picked), false)
+        restore.confirmAllUnrated()
+        #expect(restore.picked == [unknown, second])
+        #expect(restore.pendingUnrated.isEmpty)
         await restore.restorePicked(into: store)
         #expect(restore.results[unknown] == .restored)
-        #expect(store.entries.count == 2)
+        #expect(restore.results[second] == .restored)
+        #expect(store.entries.count == 3)
+        restore.confirmAllUnrated()
+        #expect(restore.picked.isEmpty)
         #expect(restore.unrated.isEmpty)
     }
 }

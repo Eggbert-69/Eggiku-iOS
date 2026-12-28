@@ -22,8 +22,8 @@ public enum AndroidCatalog: Int64, Sendable, CaseIterable {
         guard let catalog = Self(rawValue: source) else { return nil }
         let lower = label.lowercased()
         let expected = catalog.name.lowercased()
-        guard lower == expected || lower == expected + " (en)" ||
-            (catalog == .mangaDex && lower.hasPrefix(expected)) else { return nil }
+        // Android backups carry no NSFW flag. Only accept known source names and IDs together.
+        guard lower == expected || lower == expected + " (en)" else { return nil }
         self = catalog
     }
 

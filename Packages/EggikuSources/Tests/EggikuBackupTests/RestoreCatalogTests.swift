@@ -33,6 +33,14 @@ private func item(_ source: AndroidCatalog, _ path: String, tags: [String] = [])
     #expect(choices.titles.isEmpty && choices.otherSource == 1 && choices.unreadable == 3)
 }
 
+@Test func restoreRequiresKnownSourceNamesAndIDs() {
+    for catalog in AndroidCatalog.allCases {
+        #expect(AndroidCatalog(source: catalog.rawValue, label: catalog.name + " (EN)") == catalog)
+        #expect(AndroidCatalog(source: catalog.rawValue, label: catalog.name + " NSFW") == nil)
+        #expect(AndroidCatalog(source: -1, label: catalog.name) == nil)
+    }
+}
+
 @Test func progressUsesNativeChapterKeys() {
     #expect(AndroidCatalog.asuraScans.chapterID("/series/book/chapter/12.5", seriesID: "book") == "book/12.5")
     #expect(AndroidCatalog.oneManga.chapterID("/book/chapter-10", seriesID: "book") == "book/10")

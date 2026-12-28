@@ -138,6 +138,7 @@ struct RestoreScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var restore = BackupRestore()
     @State private var warning: BackupChoices.Title?
+    @State private var confirmingAll = false
     @State private var unratedOnly = false
     @State private var picksFile = false
     @State private var filter = ""
@@ -193,6 +194,17 @@ struct RestoreScreen: View {
             LabeledContent("Restored", value: restore.restoredCount, format: .number)
             if !restore.unrated.isEmpty {
                 Toggle("Unrated only (\(restore.unrated.count))", isOn: $unratedOnly)
+                let count = restore.pendingUnrated.count
+                if count > 0 {
+                    Button("Accept all unrated (\(count))") { confirmingAll = true }
+                        .disabled(restore.isRestoring || restore.isReading)
+                        .alert("Accept all unrated matches?", isPresented: $confirmingAll) {
+                            Button("Accept all (\(count))") { restore.confirmAllUnrated() }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("These \(count) matches have no age rating and may contain adult content. This includes matches hidden by search. Adult tags still block restore. Tap Restore afterward to import your selection.")
+                        }
+                }
             }
             if library.awaitingChapters > 0 { LabeledContent("Chapter lists to get", value: library.awaitingChapters, format: .number) }
         } footer: {
@@ -236,7 +248,7 @@ struct RestoreScreen: View {
                 if !open.isEmpty { Button(allPicked ? "Select none" : "Select all") { restore.pick(allPicked ? shown.map(\.id) : open, !allPicked) }.disabled(restore.isRestoring) }
             }
         } footer: {
-            Text("Restore checks each title with its original source. Adult titles are skipped. Review unrated matches individually, then tap Restore again.")
+            Text("Restore checks each title with its original source. Adult titles are skipped. Select unrated matches individually or accept them all, then tap Restore again.")
         }
     }
 

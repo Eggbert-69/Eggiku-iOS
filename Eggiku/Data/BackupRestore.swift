@@ -24,6 +24,15 @@ final class BackupRestore {
         results[id] != .restored && !unrated.contains(id) && !excluded.contains(id)
     }
 
+    var pendingUnrated: Set<String> {
+        unrated.subtracting(picked).subtracting(excluded)
+    }
+
+    func confirmAllUnrated() {
+        guard !isRestoring, !isReading else { return }
+        picked.formUnion(pendingUnrated)
+    }
+
     func confirmUnrated(_ id: String) {
         guard !isRestoring, !isReading, unrated.contains(id), !excluded.contains(id), results[id] != .restored else { return }
         picked.insert(id)
@@ -153,6 +162,7 @@ final class BackupRestore {
                 results[title.id] = .skipped(error.plainMessage)
                 if let failure = error as? SourceError, failure == .notFound {
                     picked.remove(title.id)
+                    unrated.remove(title.id)
                     continue
                 }
                 // One blocked catalog must not prevent other sources from restoring.
