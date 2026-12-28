@@ -6,12 +6,11 @@ struct PagesView: UIViewControllerRepresentable {
     var model: ReaderModel
     var margin: CGFloat
     var mode: ReadingMode
-    @Environment(\.palette) private var palette
+    var endPage: Bool
 
     func makeUIViewController(context: Context) -> PagesController { PagesController(model: model) }
     func updateUIViewController(_ controller: PagesController, context: Context) {
-        controller.colorNext(panel: UIColor(palette.panel), ink: UIColor(palette.ink))
-        controller.apply(pages: model.pages, generation: model.generation, margin: margin, mode: mode, jump: model.jump)
+        controller.apply(pages: model.pages, generation: model.generation, margin: margin, mode: mode, jump: model.jump, endPage: endPage)
     }
 }
 
@@ -19,11 +18,23 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     private let model: ReaderModel
     let layout = PageLayout()
     private(set) lazy var collection = PageStrip(frame: .zero, collectionViewLayout: layout)
-    private var pages: [PageImage] = []
+    /// The chapters joined into one strip. Each is followed by its end page.
+    struct Part {
+        var chapter: Chapter
+        var pages: [PageImage]
+        var start: Int
+        /// Where its end page is.
+        var end: Int { start + pages.count }
+    }
+    private(set) var parts: [Part] = []
+    /// The chapter you're in.
+    private(set) var current = 0
+    private var endPage = true
+    private var isExtending = false
     private var generation = -1
     private var mode: ReadingMode?
     private var jumpID = 0
-    /// The page and line being read. Only you move it: scrolling, or a jump. When sizes change,
+    /// The page and line being read, counted along the whole strip. Only you move it: scrolling, or a jump. When sizes change,
     /// the scroll position is worked out from this, never the other way round.
     private(set) var place = PagePlace()
     /// Real page shapes waiting to be applied together, and the pages whose shape is known.
@@ -34,10 +45,6 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     /// Scrolling you asked for without a finger down, like tapping the status bar.
     var isGuided = false
     private var prefetches: [Int: Task<Void, Never>] = [:]
-    /// Shown at the end of a chapter. Tap it, or keep pulling, to go on.
-    let nextButton = UIButton(configuration: .filled())
-    private let bump = UIImpactFeedbackGenerator(style: .medium)
-    private var isPulled = false
     static let maxZoom: CGFloat = 4
     /// The spot on a page that stays under your fingers while pinching.
     private var pinch: (page: Int, x: CGFloat, y: CGFloat, zoom: CGFloat)?
@@ -45,6 +52,11 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     init(model: ReaderModel) {
         self.model = model
         super.init(nibName: nil, bundle: nil)
+        model.nextChanged = { [weak self] in
+            self?.extend()
+            self?.refreshCards()
+        }
+        model.goToJoined = { [weak self] in self?.go(to: $0) == true }
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
@@ -61,6 +73,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         collection.delegate = self
         collection.prefetchDataSource = self
         collection.register(PageCell.self, forCellWithReuseIdentifier: "page")
+        collection.register(EndCard.self, forCellWithReuseIdentifier: "end")
         view.addSubview(collection)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped))
@@ -73,11 +86,6 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         collection.addGestureRecognizer(pinch)
         // Zoomed in, a straight swipe stays straight.
         collection.isDirectionalLockEnabled = true
-        nextButton.configuration?.cornerStyle = .capsule
-        nextButton.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 22, bottom: 12, trailing: 22)
-        nextButton.isHidden = true
-        nextButton.addAction(UIAction { [weak self] _ in self?.openNext() }, for: .touchUpInside)
-        view.addSubview(nextButton)
     }
 
     @objc private func tapped() { model.toggleControls() }
@@ -88,14 +96,13 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         return Int(points * max(1, traitCollection.displayScale))
     }
 
-    func apply(pages: [PageImage], generation: Int, margin: CGFloat, mode: ReadingMode, jump: ReaderModel.Jump) {
+    func apply(pages: [PageImage], generation: Int, margin: CGFloat, mode: ReadingMode, jump: ReaderModel.Jump, endPage: Bool = true) {
         loadViewIfNeeded()
         var changed = false
         if self.mode != mode {
             self.mode = mode
             layout.style = mode == .scroll ? .strip : .pages(rightToLeft: model.series.layout == .rightToLeft)
             collection.isPagingEnabled = mode == .pages
-            // Lets you pull past the end even when a chapter fits on one screen.
             collection.alwaysBounceVertical = mode == .scroll
             collection.alwaysBounceHorizontal = mode == .pages
             layout.zoom = 1
@@ -106,9 +113,16 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
             layout.margin = margin
             changed = true
         }
+        if self.endPage != endPage {
+            self.endPage = endPage
+            hideCards()
+            changed = true
+        }
         if self.generation != generation {
             self.generation = generation
-            self.pages = pages
+            parts = pages.isEmpty ? [] : [Part(chapter: model.chapter, pages: pages, start: 0)]
+            current = 0
+            isExtending = false
             prefetches.values.forEach { $0.cancel() }
             prefetches = [:]
             newRatios = [:]
@@ -116,12 +130,13 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
             pinch = nil
             layout.zoom = 1
             layout.reset(count: pages.count)
+            hideCards()
             // The model knows where you are now, even if this view had to be made again.
             place = model.place
             collection.reloadData()
             changed = true
         } else if jumpID != jump.id {
-            place = jump.place
+            place = PagePlace(page: (parts.indices.contains(current) ? parts[current].start : 0) + jump.place.page, fraction: jump.place.fraction)
             changed = true
         }
         jumpID = jump.id
@@ -141,7 +156,8 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         isPlacing = false
         place = kept
         laidOutSize = collection.bounds.size
-        showNext()
+        extend()
+        refreshCards()
     }
 
     /// Zoomed in, keeps how far across you are.
@@ -212,63 +228,110 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         collection.layoutIfNeeded()
         isPlacing = false
         place = layout.place(at: collection.contentOffset, viewport: size)
-        model.moved(to: place, atEnd: isAtEnd)
-        showNext()
+        report()
     }
 
-    // MARK: Next chapter
+    // MARK: Chapters
 
-    /// Matches the reader's other controls, and stays readable over a white page.
-    func colorNext(panel: UIColor, ink: UIColor) {
-        nextButton.configuration?.background.backgroundColor = panel.withAlphaComponent(0.94)
-        nextButton.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { old in
-            var new = old
-            new.font = UIFont.preferredFont(forTextStyle: .headline)
-            new.foregroundColor = ink
-            return new
+    private func part(of item: Int) -> Int { parts.lastIndex { $0.start <= item } ?? 0 }
+
+    /// The same place, counted from the start of its own chapter. An end page counts as the end of the last page.
+    private func local(_ place: PagePlace) -> PagePlace {
+        guard !parts.isEmpty else { return place }
+        let part = parts[self.part(of: place.page)]
+        return place.page >= part.end ? PagePlace(page: part.pages.count - 1, fraction: 1) : PagePlace(page: place.page - part.start, fraction: place.fraction)
+    }
+
+    /// Tells the reader where you are, and which chapter you've scrolled into.
+    private func report() {
+        guard !parts.isEmpty else { return }
+        let now = self.part(of: place.page)
+        if now != current {
+            // Going past the end finishes a chapter, even in one quick flick.
+            if now > current { model.moved(to: PagePlace(page: parts[current].pages.count - 1, fraction: 1), atEnd: true) }
+            current = now
+            model.flow(to: parts[now].chapter, pages: parts[now].pages, place: local(place))
+        }
+        model.moved(to: local(place), atEnd: isAtEnd)
+        extend()
+    }
+
+    /// Joins the next chapter on once you're getting close to it.
+    private func extend() {
+        guard !isExtending, let last = parts.last, current == parts.count - 1, place.page >= last.end - max(4, last.pages.count / 4), model.newer != nil else { return }
+        guard model.takeNext() != nil else { return model.prepareNext() }
+        isExtending = true
+        // Not during this scroll or layout step, which can't have its items changed.
+        let generation = generation
+        DispatchQueue.main.async { [weak self] in
+            guard let self, generation == self.generation else { return }
+            isExtending = false
+            // From right to left, joining moves everything along, so it waits for the swipe to land.
+            if mode == .pages, collection.isTracking || collection.isDecelerating { return }
+            join()
         }
     }
 
-    /// How far past the end you've pulled.
-    private var pull: CGFloat {
-        guard mode == .pages else { return collection.contentOffset.y + collection.bounds.height - collection.contentSize.height }
-        if case .pages(rightToLeft: true) = layout.style { return -collection.contentOffset.x }
-        return collection.contentOffset.x + collection.bounds.width - collection.contentSize.width
-    }
-    private var pullNeeded: CGFloat { mode == .pages ? 60 : 90 }
-
-    private func showNext() {
-        let shows = isAtEnd
-        if shows {
-            nextButton.configuration?.title = model.newer.map { isPulled ? "Release for \($0.label)" : "Next: \($0.label)" } ?? "You're all caught up"
-            nextButton.isEnabled = model.newer != nil
-            let size = nextButton.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-            let area = view.bounds
-            // Sideways it sits right of the crease, and always above the reader's own controls.
-            let middle = area.width > area.height ? area.width * 0.75 : area.midX
-            nextButton.bounds.size = CGSize(width: min(size.width, area.width - 40), height: max(48, size.height))
-            nextButton.center = CGPoint(x: middle, y: area.maxY - max(20, view.safeAreaInsets.bottom) - 48 - 14 - 24)
+    private func join() {
+        guard current == parts.count - 1, view.bounds.width > 0, let next = model.takeNext(), next.chapter.id != parts.last?.chapter.id else { return }
+        let first = layout.ratios.count
+        isPlacing = true
+        UIView.performWithoutAnimation {
+            collection.performBatchUpdates { [self] in
+                parts.append(Part(chapter: next.chapter, pages: next.pages, start: first))
+                layout.append(count: next.pages.count)
+                hideCards()
+                collection.insertItems(at: (first..<layout.ratios.count).map { IndexPath(item: $0, section: 0) })
+            }
+            collection.layoutIfNeeded()
         }
-        nextButton.isHidden = !shows
+        isPlacing = false
+        model.didJoin(next.chapter)
+        // With end pages off, the one you were waiting on has just gone, so you're in the new chapter.
+        if layout.cards[place.page] == true {
+            place = PagePlace(page: first)
+            report()
+        }
+        if mode == .pages { settle() }
+        refreshCards()
+        prefetch(Array(first..<min(first + 3, layout.ratios.count)))
     }
 
-    private func followPull() {
-        let pulled = collection.isTracking && isAtEnd && model.newer != nil && pull >= pullNeeded
-        if pulled != isPulled {
-            isPulled = pulled
-            if pulled { bump.impactOccurred() }
-            showNext()
-        } else if nextButton.isHidden == isAtEnd { showNext() }
-    }
-
-    func openNext() {
-        guard isAtEnd, let next = model.newer else { return }
-        isPulled = false
-        // Stops the bounce, so it can't move the new chapter.
+    /// The Next and Previous buttons, for a chapter that's already here.
+    private func go(to chapter: Chapter) -> Bool {
+        guard let index = parts.firstIndex(where: { $0.chapter.id == chapter.id }), index != current else { return false }
+        // Stops any scrolling still going, so it can't move the new chapter.
         collection.setContentOffset(collection.contentOffset, animated: false)
-        model.moved(to: place, atEnd: true)
-        nextButton.isHidden = true
-        model.open(next)
+        current = index
+        place = PagePlace(page: parts[index].start)
+        model.flow(to: chapter, pages: parts[index].pages, place: PagePlace())
+        settle()
+        return true
+    }
+
+    /// With end pages off, chapters run straight on. The last one still says when there's nothing more.
+    private func hideCards() {
+        for (index, part) in parts.enumerated() { layout.hideCard(part.end, !endPage && index < parts.count - 1) }
+    }
+
+    func cardState(_ part: Int) -> EndCard.State {
+        if part + 1 < parts.count { return .ready(parts[part + 1].chapter.label) }
+        guard let newer = model.newer else { return .caughtUp }
+        return model.nextFailed ? .failed(newer.label) : .loading(newer.label)
+    }
+
+    private func fill(_ card: EndCard, at index: Int) {
+        let part = self.part(of: index)
+        card.show(parts[part].chapter.label, cardState(part), sideways: mode == .pages) { [weak self] in
+            self?.model.prepareNext(asked: true)
+            self?.refreshCards()
+        }
+    }
+
+    private func refreshCards() {
+        for path in collection.indexPathsForVisibleItems {
+            if let card = collection.cellForItem(at: path) as? EndCard { fill(card, at: path.item) }
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -278,11 +341,11 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     }
 
     private func retry(_ index: Int) {
-        let generation = generation
+        let generation = generation, part = self.part(of: index)
         Task {
-            await model.renewPages()
+            let new = await model.renewed(parts[part].chapter, parts[part].pages)
             guard generation == self.generation else { return }
-            pages = model.pages
+            parts[part].pages = new
             collection.reconfigureItems(at: [IndexPath(item: index, section: 0)])
         }
     }
@@ -320,13 +383,18 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         isPlacing = false
     }
 
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { pages.count }
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { layout.ratios.count }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let index = indexPath.item, part = parts[self.part(of: index)]
+        if index == part.end {
+            let card = collectionView.dequeueReusableCell(withReuseIdentifier: "end", for: indexPath) as! EndCard
+            fill(card, at: index)
+            return card
+        }
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "page", for: indexPath) as! PageCell
-        let index = indexPath.item
         let generation = generation
-        cell.show(pages[index].request, number: index + 1, width: pixelWidth, report: { [model] in await model.report($0) }, ratio: { [weak self] ratio in
+        cell.show(part.pages[index - part.start].request, number: index - part.start + 1, width: pixelWidth, report: { [model] in await model.report($0) }, ratio: { [weak self] ratio in
             self?.gotRatio(ratio, at: index, generation: generation)
         }, retry: { [weak self] in self?.retry(index) })
         cell.zooms = mode == .pages
@@ -334,8 +402,14 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     }
 
     func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
-        for index in indexPaths.map(\.item) where prefetches[index] == nil && pages.indices.contains(index) {
-            let request = pages[index].request
+        prefetch(indexPaths.map(\.item))
+    }
+
+    private func prefetch(_ items: [Int]) {
+        for index in items where prefetches[index] == nil && layout.ratios.indices.contains(index) {
+            let part = parts[self.part(of: index)]
+            guard index != part.end else { continue }
+            let request = part.pages[index - part.start].request
             let width = pixelWidth
             prefetches[index] = Task { [weak self, model] in
                 _ = try? await ImageLoader.shared.image(request, width: width, report: { await model.report($0) })
@@ -348,14 +422,17 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         (cell as? PageCell)?.resetZoom()
     }
 
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        (cell as? EndCard)?.arrive()
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        defer { if !isPlacing { followPull() } }
         // In Pages, a page counts once the swipe has landed on it.
         guard mode == .scroll, !isPlacing, collection.bounds.size == laidOutSize, !layout.frames.isEmpty else { return }
         // After a size change iOS can adjust the position by itself. That isn't reading, so it's put back.
         guard isMovedByYou else { return collection.setNeedsLayout() }
         place = layout.place(at: scrollView.contentOffset, viewport: scrollView.bounds.size)
-        model.moved(to: place, atEnd: isAtEnd)
+        report()
     }
 
     private var isMovedByYou: Bool {
@@ -372,16 +449,22 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         isPlacing = false
     }
 
+    /// Goes to the top of this chapter, not the first one in the strip.
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        guard mode == .scroll, parts.indices.contains(current), layout.frames.indices.contains(parts[current].start) else { return false }
+        let top = layout.frames[parts[current].start].minY
+        guard abs(collection.contentOffset.y - top) > 1 else { return false }
         isGuided = true
-        return true
+        collection.setContentOffset(CGPoint(x: collection.contentOffset.x, y: top), animated: true)
+        return false
     }
-    func scrollViewDidScrollToTop(_ scrollView: UIScrollView) { isGuided = false }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { landed() }
-    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { landed() }
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        isGuided = false
+        landed()
+    }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if isPulled { return openNext() }
         if !decelerate { landed() }
     }
 
@@ -391,21 +474,21 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         // Swiping back to the same page keeps your line on it, for when you return to Scroll.
         guard page != place.page || isAtEnd else { return }
         if page != place.page { place = PagePlace(page: page) }
-        model.moved(to: place, atEnd: isAtEnd)
-        showNext()
+        report()
     }
 
     /// The end counts only once the last page has really loaded.
     private var isAtEnd: Bool {
-        guard !pages.isEmpty, known.contains(pages.count - 1) else { return false }
-        if mode == .pages { return place.page == pages.count - 1 }
-        return collection.contentOffset.y + collection.bounds.height >= collection.contentSize.height - 40
+        guard parts.indices.contains(current) else { return false }
+        let last = parts[current].end - 1
+        guard known.contains(last), layout.frames.indices.contains(last) else { return false }
+        if mode == .pages { return place.page >= last }
+        return collection.contentOffset.y + collection.bounds.height >= layout.frames[last].maxY - 40
     }
 
     /// For when the last page loads after you've already reached it.
     private func checkEnd() {
-        if model.hasMoved, isAtEnd { model.moved(to: place, atEnd: true) }
-        showNext()
+        if model.hasMoved, isAtEnd { report() }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { model.hideControls() }

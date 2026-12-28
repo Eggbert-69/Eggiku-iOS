@@ -11,6 +11,8 @@ final class AppSettings {
     var foldedMargin: Double { didSet { defaults.set(foldedMargin, forKey: "margin.folded") } }
     var unfoldedMargin: Double { didSet { defaults.set(unfoldedMargin, forKey: "margin.unfolded") } }
     var keepScreenOn: Bool { didSet { defaults.set(keepScreenOn, forKey: "screen.on") } }
+    /// Shows a page between chapters. Without it they run straight on.
+    var endPage: Bool { didSet { defaults.set(endPage, forKey: "reading.end") } }
     /// Saves the next chapters of what's being read, on Wi-Fi.
     var savesNext: Bool { didSet { defaults.set(savesNext, forKey: "downloads.next") } }
     /// Deletes a download once you've read it to the end and left it.
@@ -21,11 +23,12 @@ final class AppSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        defaults.register(defaults: ["screen.on": true, "downloads.next": true])
+        defaults.register(defaults: ["screen.on": true, "reading.end": true, "downloads.next": true])
         glass = GlassColor(rawValue: defaults.string(forKey: "glass") ?? "") ?? .black
         foldedMargin = defaults.double(forKey: "margin.folded")
         unfoldedMargin = defaults.double(forKey: "margin.unfolded")
         keepScreenOn = defaults.bool(forKey: "screen.on")
+        endPage = defaults.bool(forKey: "reading.end")
         savesNext = defaults.bool(forKey: "downloads.next")
         deletesRead = defaults.bool(forKey: "downloads.tidy")
         readingMode = ReadingMode(rawValue: defaults.string(forKey: "reading.mode") ?? "") ?? .scroll

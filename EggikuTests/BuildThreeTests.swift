@@ -88,39 +88,70 @@ private func empty(_ folder: URL = temporary()) -> LibraryStore { LibraryStore(f
         try? await Task.sleep(for: .milliseconds(60))
         controller.view.layoutIfNeeded()
     }
+    /// Goes to the end, and waits for the next chapter to join on if there is one.
     private func goToEnd(_ controller: PagesController, _ model: ReaderModel, _ mode: ReadingMode = .scroll) async {
         model.goToEnd()
-        // The last page has to load before the end counts.
         for _ in 0..<40 {
             await update(controller, model, mode)
-            if !controller.nextButton.isHidden { return }
+            if controller.parts.count > 1 { return }
         }
     }
+    private func move(_ controller: PagesController, to item: Int, _ mode: ReadingMode) {
+        let frame = controller.layout.frames[item]
+        controller.isGuided = true
+        if mode == .pages { controller.collection.contentOffset.x = frame.minX } else { controller.collection.contentOffset.y = frame.minY + 10 }
+        controller.isGuided = false
+        controller.landed()
+    }
 
-    @Test(arguments: [ReadingMode.scroll, .pages]) func theEndLeadsToTheNextChapter(mode: ReadingMode) async throws {
+    @Test(arguments: [ReadingMode.scroll, .pages]) func theNextChapterJoinsOnAndYouScrollIntoIt(mode: ReadingMode) async throws {
         let (model, controller, window, library) = try await open(1, mode)
-        #expect(controller.nextButton.isHidden)
+        let first = model.chapter, next = DemoSource.chapters(0)[0], generation = model.generation
+        #expect(controller.parts.count == 1)
         await goToEnd(controller, model, mode)
-        #expect(!controller.nextButton.isHidden)
-        #expect(controller.nextButton.configuration?.title == "Next: Chapter 639")
-        let finished = model.chapter
-        controller.openNext()
-        #expect(model.chapter.id == DemoSource.chapters(0)[0].id)
-        for _ in 0..<100 where model.pages.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(controller.parts.map(\.chapter.id) == [first.id, next.id])
+        #expect(controller.cardState(0) == .ready("Chapter 639") && controller.cardState(1) == .caughtUp)
+        // Joining moves nothing, and you're still in the first chapter.
+        #expect(model.chapter.id == first.id && controller.place.page == 11)
+
+        move(controller, to: controller.parts[1].start, mode)
+        #expect(model.chapter.id == next.id && model.page == 0 && model.pages.count == 12)
         await update(controller, model, mode)
-        #expect(controller.place == PagePlace())
-        #expect(controller.nextButton.isHidden)
-        for _ in 0..<50 where library.records[model.series.key]?.marks[finished.id] == nil { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(library.records[model.series.key]?.marks[finished.id]?.finished == true)
+        #expect(model.generation == generation && controller.place.page == controller.parts[1].start)
+        for _ in 0..<50 where library.records[model.series.key]?.marks[first.id]?.finished != true { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(library.records[model.series.key]?.marks[first.id]?.finished == true)
+
+        // And back up again.
+        move(controller, to: 5, mode)
+        #expect(model.chapter.id == first.id && model.page == 5)
+        // The Next button goes to the one that's already there.
+        model.open(next)
+        await update(controller, model, mode)
+        #expect(model.chapter.id == next.id && model.generation == generation && controller.place == PagePlace(page: controller.parts[1].start))
+        window.isHidden = true
+    }
+
+    @Test(arguments: [ReadingMode.scroll, .pages]) func withEndPagesOffChaptersRunStraightOn(mode: ReadingMode) async throws {
+        let (model, controller, window, _) = try await open(1, mode)
+        await goToEnd(controller, model, mode)
+        let start = controller.parts[1].start
+        #expect(controller.layout.frames[start - 1].height > 0)
+        controller.apply(pages: model.pages, generation: model.generation, margin: 0, mode: mode, jump: model.jump, endPage: false)
+        controller.view.layoutIfNeeded()
+        let frames = controller.layout.frames
+        #expect(frames[start - 1].height == 0)
+        #expect(mode == .pages ? abs(frames[start].minX - frames[start - 2].minX) == frames[start].width : frames[start].minY == frames[start - 2].maxY)
+        // The very last one stays, to say there's no more.
+        #expect(frames[controller.parts[1].end].height > 0)
+        #expect(controller.place.page == 11)
         window.isHidden = true
     }
 
     @Test func theNewestChapterHasNothingAfterIt() async throws {
         let (model, controller, window, _) = try await open(0)
-        await goToEnd(controller, model)
-        #expect(!controller.nextButton.isHidden)
-        #expect(!controller.nextButton.isEnabled)
-        controller.openNext()
+        model.goToEnd()
+        for _ in 0..<5 { await update(controller, model) }
+        #expect(controller.parts.count == 1 && controller.cardState(0) == .caughtUp)
         #expect(model.chapter.id == DemoSource.chapters(0)[0].id)
         window.isHidden = true
     }

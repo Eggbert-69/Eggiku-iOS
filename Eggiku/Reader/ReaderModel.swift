@@ -35,9 +35,19 @@ final class ReaderModel {
     @ObservationIgnored private let deletesRead: Bool
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
-    @ObservationIgnored private var renewing: (id: String, task: Task<Void, Never>)?
-    /// The next chapter's pages, fetched once you reach the end so it opens straight away.
+    @ObservationIgnored private var renewing: (id: String, task: Task<[PageImage], Never>)?
+    /// The next chapter's pages, fetched while you're still reading this one.
     @ObservationIgnored private var ready: (id: String, task: Task<PageSet, any Error>)?
+    @ObservationIgnored private var upNext: (chapter: Chapter, pages: PageSet)?
+    @ObservationIgnored private var failedAt: Date?
+    /// Called when the next chapter is ready, or couldn't be fetched.
+    @ObservationIgnored var nextChanged: (() -> Void)?
+    /// Chapters already in the strip, so they aren't fetched again.
+    @ObservationIgnored private var joined: Set<String> = []
+    /// Goes to a chapter that's already in the strip. Returns false if it isn't.
+    @ObservationIgnored var goToJoined: ((Chapter) -> Bool)?
+    /// Chapters you've read to the end since opening the reader.
+    @ObservationIgnored private var finished: [Chapter] = []
 
     init(series: Series, chapter: Chapter, library: LibraryStore, downloads: DownloadStore, savesNext: Bool, deletesRead: Bool = false) {
         self.series = series
@@ -67,14 +77,10 @@ final class ReaderModel {
         problem = nil
         let chapter = chapter
         let record = await library.record(for: series)
-        let list = record.readable
-        if let index = list.firstIndex(where: { $0.id == chapter.id }) {
-            newer = index > 0 ? list[index - 1] : nil
-            older = index + 1 < list.count ? list[index + 1] : nil
-        }
+        findNeighbours()
         do {
             let early = ready?.id == chapter.id ? ready?.task : nil
-            ready = nil
+            (ready, upNext, failedAt) = (nil, nil, nil)
             var fetched = try? await early?.value
             // Page addresses run out, so ones fetched a while ago aren't used.
             if let set = fetched, set.fetchedAt.timeIntervalSinceNow < -300 { fetched = nil }
@@ -88,10 +94,35 @@ final class ReaderModel {
             page = place.page
             jump = Jump(id: jump.id + 1, place: place)
             pages = set.pages
+            joined = [chapter.id]
             generation += 1
             clock.start()
         } catch is CancellationError {
         } catch { if !Task.isCancelled { problem = error.plainMessage } }
+    }
+
+    private func findNeighbours() {
+        let list = library.records[series.key]?.readable ?? []
+        guard let index = list.firstIndex(where: { $0.id == chapter.id }) else { return (newer, older) = (nil, nil) }
+        newer = index > 0 ? list[index - 1] : nil
+        older = index + 1 < list.count ? list[index + 1] : nil
+    }
+
+    /// You scrolled into a chapter that's already joined on. Nothing reloads.
+    func flow(to next: Chapter, pages: [PageImage], place: PagePlace) {
+        finishSaving()
+        pauseClock()
+        if reachedEnd { finished.append(chapter) }
+        chapter = next
+        self.pages = pages
+        self.place = place
+        page = place.page
+        reachedEnd = false
+        movedAt = .now
+        (ready, upNext, failedAt) = (nil, nil, nil)
+        findNeighbours()
+        clock.start()
+        saveSoon()
     }
 
     /// A saved copy first, so reading works with no signal.
@@ -102,43 +133,45 @@ final class ReaderModel {
     }
 
     /// Page addresses run out, so a failed page asks for new ones. Your place doesn't change.
-    func renewPages() async {
+    func renewed(_ chapter: Chapter, _ old: [PageImage]) async -> [PageImage] {
         // Several pages often fail together. They wait for the same new addresses.
-        let id = chapter.id
-        if let renewing, renewing.id == id { return await renewing.task.value }
-        let task = Task { await fetchNewAddresses() }
-        renewing = (id, task)
-        await task.value
-        if renewing?.id == id { renewing = nil }
+        if let renewing, renewing.id == chapter.id { return await renewing.task.value }
+        let task = Task { await fetchNewAddresses(chapter, old) }
+        renewing = (chapter.id, task)
+        let new = await task.value
+        if renewing?.id == chapter.id { renewing = nil }
+        return new
     }
 
-    private func fetchNewAddresses() async {
-        let chapter = chapter
+    private func fetchNewAddresses(_ chapter: Chapter, _ old: [PageImage]) async -> [PageImage] {
         // A saved copy that has lost pages is dropped, so the pages come from the source again.
         await downloads.check(series, chapter)
-        guard let set = try? await pageSet(chapter), chapter.id == self.chapter.id, set.isSameChapter(as: pages) else { return }
-        pages = set.pages
+        guard let set = try? await pageSet(chapter), set.isSameChapter(as: old) else { return old }
+        if chapter.id == self.chapter.id { pages = set.pages }
+        return set.pages
     }
 
     func report(_ report: ImageReport) async {
         await library.sources.source(series.sourceID)?.reportImage(report)
     }
 
-    /// Saves your place. If you chose to, also deletes the download of a chapter you've just read to the end.
+    /// Saves your place. If you chose to, also deletes the downloads of chapters you've just read to the end.
     func leave() {
         pauseClock()
-        let saving = finishSaving(), chapter = chapter
-        guard deletesRead, reachedEnd else { return }
+        let saving = finishSaving(), done = reachedEnd ? finished + [chapter] : finished
+        finished = []
+        guard deletesRead, !done.isEmpty else { return }
         Task {
             // If your place couldn't be saved, the download stays.
             guard await saving?.value != false else { return }
-            guard library.records[series.key]?.marks[chapter.id]?.finished == true,
-                  let item = downloads.saved.first(where: { $0.series.key == series.key && $0.chapter.id == chapter.id }) else { return }
-            downloads.delete(item)
+            for chapter in done where library.records[series.key]?.marks[chapter.id]?.finished == true {
+                if let item = downloads.saved.first(where: { $0.series.key == series.key && $0.chapter.id == chapter.id }) { downloads.delete(item) }
+            }
         }
     }
 
     func open(_ next: Chapter) {
+        if !pages.isEmpty, goToJoined?(next) == true { return }
         leave()
         reachedEnd = false
         chapter = next
@@ -164,7 +197,9 @@ final class ReaderModel {
         clock.ping()
         self.place = place
         movedAt = .now
-        if atEnd { reachedEnd = true; prepareNext() }
+        if atEnd { reachedEnd = true }
+        // Halfway through is early enough that it's ready well before you are.
+        if place.page * 2 >= pages.count { prepareNext() }
         // Changing state during a layout pass isn't allowed, so only publish real page changes.
         if page != place.page { page = place.page }
         saveSoon()
@@ -184,9 +219,32 @@ final class ReaderModel {
         }
     }
 
-    private func prepareNext() {
-        guard let newer, ready?.id != newer.id else { return }
-        ready = (newer.id, Task { try await pageSet(newer) })
+    /// After a failure it waits 10 seconds before trying by itself. Your own tap always tries.
+    func prepareNext(asked: Bool = false) {
+        guard let newer, !joined.contains(newer.id), ready?.id != newer.id, asked || failedAt.map({ $0.timeIntervalSinceNow < -10 }) ?? true else { return }
+        let task = Task { try await pageSet(newer) }
+        ready = (newer.id, task)
+        failedAt = nil
+        Task {
+            let set = try? await task.value
+            guard ready?.id == newer.id else { return }
+            if let set, !set.pages.isEmpty { upNext = (newer, set) } else { (ready, failedAt) = (nil, .now) }
+            nextChanged?()
+        }
+    }
+
+    func didJoin(_ chapter: Chapter) { joined.insert(chapter.id) }
+
+    var nextFailed: Bool { failedAt != nil }
+
+    /// The next chapter, if its pages are here and their addresses are recent.
+    func takeNext() -> (chapter: Chapter, pages: [PageImage])? {
+        guard let upNext, upNext.chapter.id == newer?.id else { return nil }
+        if upNext.pages.fetchedAt.timeIntervalSinceNow < -300, upNext.pages.pages.first?.request.url?.isFileURL != true {
+            (ready, self.upNext) = (nil, nil)
+            return nil
+        }
+        return (upNext.chapter, upNext.pages.pages)
     }
 
     private func saveSoon() {

@@ -141,7 +141,7 @@ private func makeStores() -> (LibraryStore, DownloadStore) {
         let view = bench.controller.collection
         let step: CGFloat = layout == .rightToLeft ? -1 : 1
         let home = view.contentOffset.x
-        #expect(home == CGFloat(layout == .rightToLeft ? 11 - start.page : start.page) * view.bounds.width)
+        #expect(home == CGFloat(layout == .rightToLeft ? bench.controller.layout.frames.count - 1 - start.page : start.page) * view.bounds.width)
         // Past halfway, then back again.
         view.contentOffset.x = home + step * view.bounds.width * 0.6
         #expect(bench.model.page == start.page)
