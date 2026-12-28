@@ -41,6 +41,8 @@ final class BackupRestore {
                                         lastRead: title.history.values.max())
         }
         let saved = await library.restore(arrivals)
+        // Newly added backup-only entries were absent during the live restore.
+        await bringReading(choices, into: library, limitedTo: saved)
         for (title, arrival) in zip(titles, arrivals) {
             finish(title.id, saved.contains(arrival.series.key))
         }
@@ -148,10 +150,11 @@ final class BackupRestore {
     }
 
     @discardableResult
-    private func bringReading(_ choices: BackupChoices, into library: LibraryStore) async -> Int {
+    private func bringReading(_ choices: BackupChoices, into library: LibraryStore, limitedTo saved: Set<SeriesKey>? = nil) async -> Int {
         var count = 0
         for title in choices.timed {
             let key = SeriesKey(sourceID: title.catalog.sourceID, seriesID: title.seriesID)
+            if let saved, !saved.contains(key) { continue }
             let id = { title.catalog.chapterID($0, seriesID: title.seriesID) }
             let sessions = ReadSession.fromAndroid(title.durations, chapters: title.chapters, history: title.history, id: id)
             var visit: (chapter: Chapter, at: Date)?
