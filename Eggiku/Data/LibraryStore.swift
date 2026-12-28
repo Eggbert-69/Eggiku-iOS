@@ -352,6 +352,13 @@ final class LibraryStore {
         }
     }
 
+    /// Adds categories from a backup, in its order, after any you've arranged here.
+    func bringCategories(_ names: [String]) async {
+        await load()
+        let order = categoryOrder + names.filter { !categoryOrder.contains($0) }
+        if order != categoryOrder { await arrangeCategories(order) }
+    }
+
     /// Series in Favorites that are also in another category.
     var sortedFavorites: Set<SeriesKey> {
         Set(entries.filter { $0.categories.contains(Self.favorites) && $0.categories.count > 1 }.map(\.id))
@@ -441,8 +448,7 @@ final class LibraryStore {
         }
         history = Array(history.sorted { $0.readAt > $1.readAt }.prefix(300))
         saved = await saveHistory() && saved
-        let order = categoryOrder + (backup.categories ?? []).filter { !categoryOrder.contains($0) }
-        if order != categoryOrder { await arrangeCategories(order) }
+        await bringCategories(backup.categories ?? [])
         return await saveIndex() && saved
     }
 

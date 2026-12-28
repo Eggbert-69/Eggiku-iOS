@@ -83,6 +83,7 @@ final class BackupRestore {
         guard !isRestoring, let choices else { return }
         isRestoring = true
         defer { isRestoring = false }
+        await library.bringCategories(choices.categories)
         let titles = choices.titles.filter { picked.contains($0.id) && results[$0.id] != .restored }
         for title in titles { results[title.id] = .waiting }
         for catalog in AndroidCatalog.allCases {

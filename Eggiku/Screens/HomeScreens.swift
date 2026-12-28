@@ -255,7 +255,13 @@ struct RestoreScreen: View {
     private func skipped(_ choices: BackupChoices) -> some View {
         Section("Left out") {
             LabeledContent("Source has no name", value: choices.unnamedSource, format: .number)
-            LabeledContent("Unsupported sources", value: choices.otherSource, format: .number)
+            if choices.missingSources.isEmpty {
+                LabeledContent("Unsupported sources", value: choices.otherSource, format: .number)
+            } else {
+                DisclosureGroup {
+                    ForEach(choices.missingSources) { LabeledContent($0.name, value: $0.count, format: .number) }
+                } label: { LabeledContent("Unsupported sources", value: choices.otherSource, format: .number) }
+            }
             LabeledContent("Adult", value: choices.adult, format: .number)
             LabeledContent("Not in your library", value: choices.notInLibrary, format: .number)
             LabeledContent("Couldn't be read", value: choices.unreadable, format: .number)

@@ -78,6 +78,17 @@ import Testing
         #expect(library.entries.map(\.categories) == [["Up next"], ["Favorites"]])
     }
 
+    @Test func anAndroidBackupKeepsItsOrderButNotOverYours() async {
+        let place = folder(), library = await open(place)
+        await library.add(DemoSource.series(0))
+        await library.setCategory("Apple", true, key: DemoSource.series(0).key)
+        await library.bringCategories(["Zebra", "Apple", "Empty"])
+        #expect(await open(place).categories == ["Favorites", "Apple", "Zebra", "Empty"])
+        let fresh = await open(folder())
+        await fresh.bringCategories(["Zebra", "Apple", "Empty"])
+        #expect(fresh.categories == ["Favorites", "Zebra", "Apple", "Empty"])
+    }
+
     @Test func aBackupBringsCategoriesInOrder() async throws {
         let first = await open(folder()), second = await open(folder())
         await first.add(DemoSource.series(0))

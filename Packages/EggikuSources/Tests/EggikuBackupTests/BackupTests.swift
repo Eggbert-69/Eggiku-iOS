@@ -53,6 +53,16 @@ private func backup(_ mangas: [[UInt8]], sources: [(Int64, String)]) -> Data {
     #expect(choices.adult == 1 && choices.notInLibrary == 1 && choices.otherSource == 1 && choices.unnamedSource == 2 && choices.unreadable == 2)
 }
 
+@Test func namesTheSourcesItLeavesOutAndKeepsEveryCategory() throws {
+    var read = try AndroidBackup(data: backup([
+        manga(5, "/a", "A"), manga(8, "/b", "B"), manga(8, "/c", "C"), manga(8, "/d", "Only read", favorite: false)
+    ], sources: [(5, "Somewhere"), (8, "Elsewhere")]))
+    read.categories = [3: "Zebra", 1: "Up next", 2: "Apple"]
+    let choices = BackupChoices(read)
+    #expect(choices.missingSources.map(\.name) == ["Elsewhere", "Somewhere"] && choices.missingSources.map(\.count) == [2, 1])
+    #expect(choices.categories == ["Up next", "Apple", "Zebra"])
+}
+
 @Test func anUnnamedMangaDexIsNotGuessed() throws {
     let read = try AndroidBackup(data: backup([manga(AndroidMangaDex.source, "/manga/\(one)", "Good")], sources: []))
     #expect(BackupChoices(read).titles.isEmpty && BackupChoices(read).unnamedSource == 1)

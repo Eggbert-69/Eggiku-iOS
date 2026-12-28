@@ -153,7 +153,18 @@ public struct BackupChoices: Sendable {
         public var readCount: Int { chapters.count(where: \.read) }
     }
 
+    /// How many series were left out because this app doesn't have their source.
+    public struct MissingSource: Sendable, Identifiable, Hashable {
+        public var id: Int64
+        public var name: String
+        public var count: Int
+    }
+
     public private(set) var titles: [Title] = []
+    /// Every category in the backup, in its order, including ones nothing here belongs to.
+    public private(set) var categories: [String] = []
+    /// Most series first.
+    public private(set) var missingSources: [MissingSource] = []
     public private(set) var notInLibrary = 0
     public private(set) var unnamedSource = 0
     public private(set) var otherSource = 0
@@ -161,12 +172,16 @@ public struct BackupChoices: Sendable {
     public private(set) var unreadable = 0
 
     public init(_ backup: AndroidBackup) {
+        for (_, name) in backup.categories.sorted(by: { $0.key < $1.key }) where !categories.contains(name) { categories.append(name) }
+        var missing: [Int64: MissingSource] = [:]
         var seen = Set<String>()
         for title in backup.titles {
             let source = (backup.sourceNames[title.source] ?? "").trimmingCharacters(in: .whitespaces)
             if !title.favorite { notInLibrary += 1
             } else if source.isEmpty { unnamedSource += 1
-            } else if AndroidCatalog(source: title.source, label: source) == nil { otherSource += 1
+            } else if AndroidCatalog(source: title.source, label: source) == nil {
+                otherSource += 1
+                missing[title.source, default: MissingSource(id: title.source, name: source, count: 0)].count += 1
             } else if AdultTags.found(in: title.genres) { adult += 1
             } else if let catalog = AndroidCatalog(source: title.source, label: source),
                       let key = catalog.seriesID(title.url), !title.title.isEmpty {
@@ -179,6 +194,7 @@ public struct BackupChoices: Sendable {
                                     chapters: title.chapters, history: title.history))
             } else { unreadable += 1 }
         }
+        missingSources = missing.values.sorted { ($1.count, $0.name, $0.id) < ($0.count, $1.name, $1.id) }
         titles.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 }
