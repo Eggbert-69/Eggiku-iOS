@@ -28,7 +28,7 @@ sleep 2; open_app -demo tour; sleep 57; kill -INT $REC; wait $REC
 swift scripts/frames.swift build/tour.mp4 $OUT > $OUT/tour.txt 2>&1
 mkdir -p build/motion
 xcrun simctl io "$ID" recordVideo --codec=h264 --display=1 --force build/motion.mp4 2>> $OUT/shots.txt & REC=$!
-sleep 2; open_app -demo historytour; sleep 32; kill -INT $REC; wait $REC
+sleep 2; open_app -demo historytour; sleep 38; kill -INT $REC; wait $REC
 swift scripts/frames.swift build/motion.mp4 build/motion > $OUT/motion.txt 2>&1
 for f in build/motion/*.jpg; do [ -f "$f" ] && mv "$f" "$OUT/motion-$(basename "$f")"; done
 exit 0

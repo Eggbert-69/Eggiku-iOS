@@ -291,11 +291,14 @@ struct ReadingSummaryTests {
     }
 
     @Test func scrollingToAnOffsetLandsThere() async throws {
-        let track = ScrollTrack(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 466, height: 678))
+        // SwiftUI only draws in a window that belongs to a scene.
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let track = ScrollTrack(), window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 466, height: 678)
         window.rootViewController = UIHostingController(rootView: Bench(track: track))
         window.isHidden = false
         try await Task.sleep(for: .milliseconds(900))
-        #expect(abs(track.offset - 500) < 1, "landed at \(track.offset)")
+        if abs(track.offset - 500) >= 1 { Issue.record("landed at \(track.offset)") }
         window.isHidden = true
     }
 }

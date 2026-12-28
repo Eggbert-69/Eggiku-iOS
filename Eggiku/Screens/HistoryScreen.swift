@@ -55,7 +55,12 @@ struct HistoryScreen: View {
     /// 0 for the list, 1 for the log. Every size and fade comes from this one number, so a move can turn round anywhere.
     private var open: CGFloat { isOpen ? 1 - (page == nil ? pull : 0) : 0 }
     private var pageOpen: CGFloat { pageIsOpen ? 1 - pull : 0 }
-    private var move: Animation { Motion.adapted(Motion.move, reduce: reduceMotion) }
+    private var move: Animation {
+        #if DEBUG
+        if Demo.screen == "historytour" { return Motion.move.speed(0.12) }
+        #endif
+        return Motion.adapted(Motion.move, reduce: reduceMotion)
+    }
 
     private var items: [HistoryItem] {
         guard let order else { return library.history }
@@ -74,7 +79,8 @@ struct HistoryScreen: View {
             if let page {
                 SeriesScreen(series: page, inline: InlinePage(back: closePage, coverIsFlying: isFlying && !reduceMotion, cover: heroMoved))
                     .background { Backdrop() }
-                    .modifier(Fade(progress: pageOpen, from: 0.08, to: 0.6))
+                    // Starts once the words underneath have gone.
+                    .modifier(Fade(progress: pageOpen, from: 0.2, to: 0.65))
                     .allowsHitTesting(pageIsOpen)
                     .accessibilityHidden(!pageIsOpen)
                 if isFlying, !reduceMotion, let index { flyingCover(page, index) }
@@ -126,7 +132,7 @@ struct HistoryScreen: View {
         }
         .scrollIndicators(.hidden)
         .tracksScroll(track.scroll, $position)
-        .topBar { header }
+        .topBar { header.modifier(Fade(progress: 1 - pageOpen, from: 0.8, to: 1)) }
     }
 
     private var header: some View {
@@ -174,7 +180,7 @@ struct HistoryScreen: View {
                     .padding(.leading, 16).padding(.trailing, 56)
                     .frame(maxWidth: .infinity, alignment: .leading).frame(height: size.height)
                     .offset(x: reduceMotion ? 0 : -14 * strip)
-                    .modifier(Fade(progress: 1 - strip, from: 0.55, to: 1))
+                    .modifier(Fade(progress: 1 - max(strip, pageOpen * 5), from: 0.55, to: 1))
                 }
                 .contentShape(.rect)
             }
@@ -361,13 +367,10 @@ struct HistoryScreen: View {
         guard let item = library.history.first(where: { $0.series.id == "s\(wanted)" }) else { return }
         tapped(item)
         if screen == "historytour" {
-            // Slow motion, so a recording catches the middle of each move. The last one turns round halfway.
-            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                for window in scene.windows { window.layer.speed = 0.15 }
-            }
+            // In slow motion, so a recording catches the middle of each move. The last one turns round halfway.
             let steps: [() -> Void] = [{ openPage(item.series) }, closePage, closeLog, { tapped(item) }, closeLog, { withAnimation(move) { isOpen = true } }]
             for (index, step) in steps.enumerated() {
-                try? await Task.sleep(for: .seconds(index == 5 ? 1 : 5))
+                try? await Task.sleep(for: .seconds(index == 5 ? 1.2 : 5))
                 step()
             }
             return
