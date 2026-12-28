@@ -46,6 +46,10 @@ nonisolated struct LibraryEntry: Codable, Hashable, Identifiable, Sendable {
     var total = 0
     var read = 0
     var nextLabel: String?
+    /// Seconds spent reading it. Missing until it's been timed.
+    var seconds: Double?
+    /// Your usual seconds per chapter here, once at least five have been timed.
+    var pace: Double?
 
     var id: SeriesKey { series.key }
     var left: Int { max(0, total - read) }
@@ -58,6 +62,8 @@ nonisolated struct SeriesRecord: Codable, Sendable {
     var chapters: [Chapter] = []
     var marks: [String: ReadMark] = [:]
     var foundAt: [String: Date] = [:]
+    /// Seconds spent reading each chapter.
+    var times: [String: Double]?
 
     /// One readable copy of each chapter, newest first. Sources can list the same chapter from several groups.
     var readable: [Chapter] {

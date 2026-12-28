@@ -23,6 +23,8 @@ public struct AndroidTitle: Sendable, Hashable {
     public var chapters: [AndroidChapter] = []
     /// When each chapter was last read, by chapter address.
     public var history: [String: Date] = [:]
+    /// Seconds spent reading each chapter, by chapter address.
+    public var durations: [String: Double] = [:]
 
     public var key: String { "\(source)|\(url)" }
 }
@@ -84,9 +86,18 @@ extension AndroidTitle {
             case 17: categories += try field.numbers()
             case 100: favorite = field.value != 0
             case 104:
-                var url = "", last: Int64 = 0
-                try WireReader.each(field.bytes) { if $0.number == 1 { url = $0.text } else if $0.number == 2 { last = $0.int } }
+                var url = "", last: Int64 = 0, spent: Int64 = 0
+                try WireReader.each(field.bytes) {
+                    switch $0.number {
+                    case 1: url = $0.text
+                    case 2: last = $0.int
+                    case 3: spent = $0.int
+                    default: break
+                    }
+                }
                 if last > 0 { history[url] = date(last) }
+                // Kept in milliseconds. More than a month on one chapter can't be right.
+                if spent >= 1000, spent < 2_678_400_000 { durations[url] = Double(spent) / 1000 }
             case 106: lastModified = field.int
             case 109: version = field.int
             default: break
@@ -150,6 +161,7 @@ public struct BackupChoices: Sendable {
         public var categories: [String]
         public var chapters: [AndroidChapter]
         public var history: [String: Date]
+        public var durations: [String: Double] = [:]
         public var readCount: Int { chapters.count(where: \.read) }
     }
 
@@ -191,7 +203,7 @@ public struct BackupChoices: Sendable {
                 let slug = catalog == .atsumaru && path.count == 3 ? String(path[2]) : nil
                 titles.append(Title(catalog: catalog, seriesID: key, legacySlug: slug, id: id, title: title.title,
                                     categories: title.categories.compactMap { backup.categories[$0] },
-                                    chapters: title.chapters, history: title.history))
+                                    chapters: title.chapters, history: title.history, durations: title.durations))
             } else { unreadable += 1 }
         }
         missingSources = missing.values.sorted { ($1.count, $0.name, $0.id) < ($0.count, $1.name, $1.id) }

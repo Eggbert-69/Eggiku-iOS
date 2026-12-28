@@ -26,6 +26,7 @@ final class ReaderModel {
     /// Where you are now. `jump` is only a request to go somewhere.
     @ObservationIgnored private(set) var place = PagePlace()
     @ObservationIgnored private var reachedEnd = false
+    @ObservationIgnored private var clock = ReadClock()
     /// When you last moved. Cleared only once that move is safely saved.
     @ObservationIgnored private var movedAt: Date?
     @ObservationIgnored private let library: LibraryStore
@@ -51,6 +52,7 @@ final class ReaderModel {
 
     /// A tap on the page. With the options open, it only closes them.
     func toggleControls() {
+        clock.ping()
         if showsOptions { showsOptions = false; return }
         withAnimation(Motion.quick) { showsControls.toggle() }
     }
@@ -87,6 +89,7 @@ final class ReaderModel {
             jump = Jump(id: jump.id + 1, place: place)
             pages = set.pages
             generation += 1
+            clock.start()
         } catch is CancellationError {
         } catch { if !Task.isCancelled { problem = error.plainMessage } }
     }
@@ -123,6 +126,7 @@ final class ReaderModel {
 
     /// Saves your place. If you chose to, also deletes the download of a chapter you've just read to the end.
     func leave() {
+        pauseClock()
         let saving = finishSaving(), chapter = chapter
         guard deletesRead, reachedEnd else { return }
         Task {
@@ -148,6 +152,7 @@ final class ReaderModel {
     /// Called by the slider.
     func scrub(to page: Int) {
         guard page != self.page, pages.indices.contains(page) else { return }
+        clock.ping()
         self.page = page
         place = PagePlace(page: page)
         movedAt = .now
@@ -156,12 +161,27 @@ final class ReaderModel {
     }
 
     func moved(to place: PagePlace, atEnd: Bool) {
+        clock.ping()
         self.place = place
         movedAt = .now
         if atEnd { reachedEnd = true; prepareNext() }
         // Changing state during a layout pass isn't allowed, so only publish real page changes.
         if page != place.page { page = place.page }
         saveSoon()
+    }
+
+    /// You came back to the app with a chapter open.
+    func resumeClock() { if !pages.isEmpty, !clock.isRunning { clock.start() } }
+
+    /// Stops counting, and keeps the time for this chapter.
+    func pauseClock() {
+        let seconds = clock.stop(), chapter = chapter
+        guard seconds >= 1 else { return }
+        let time = UIApplication.shared.beginBackgroundTask()
+        Task {
+            await library.addTime(seconds, chapter: chapter, series: series)
+            UIApplication.shared.endBackgroundTask(time)
+        }
     }
 
     private func prepareNext() {

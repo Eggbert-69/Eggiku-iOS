@@ -6,10 +6,11 @@ struct SettingsScreen: View {
     @Environment(\.pose) private var pose
     @Environment(\.dismiss) private var dismiss
     @Environment(DownloadStore.self) private var downloads
+    @Environment(LibraryStore.self) private var library
     @Environment(HomeServer.self) private var server
     @Environment(SyncStore.self) private var sync
     @Environment(ChapterAlerts.self) private var alerts
-    private enum Sheet: String, Identifiable { case server, sync, backup, restore, downloads; var id: String { rawValue } }
+    private enum Sheet: String, Identifiable { case time, server, sync, backup, restore, downloads; var id: String { rawValue } }
     @State private var sheet: Sheet?
     @State private var hidesRefusal = false
 
@@ -40,6 +41,8 @@ struct SettingsScreen: View {
                 VStack(spacing: 0) {
                     SectionTitle(title: "Home")
                     Group26 {
+                        link("Reading time", library.readingTime(days: 1) >= 60 ? "\(library.readingTime(days: 1).readingTime) today" : "", .time)
+                        RowLine()
                         link("Home server", server.isSignedIn ? "Signed in" : "Not set up", .server)
                         RowLine()
                         link("Sync with Eggiku", sync.isOn ? "On" : sync.hasKey ? "Off" : "Not set up", .sync)
@@ -79,6 +82,7 @@ struct SettingsScreen: View {
         .sheet(item: $sheet) { sheet in
             Group {
                 switch sheet {
+                case .time: ReadingTimeScreen()
                 case .server: HomeServerScreen()
                 case .sync: SyncScreen()
                 case .backup: BackupScreen()

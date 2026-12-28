@@ -57,7 +57,7 @@ private struct ReaderContent: View {
                 #endif
             }
             .onChange(of: settings.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
-            .onChange(of: phase) { _, phase in if phase != .active { model.finishSaving() } }
+            .onChange(of: phase) { _, phase in if phase == .active { model.resumeClock() } else { model.finishSaving(); model.pauseClock() } }
             .onDisappear {
                 UIApplication.shared.isIdleTimerDisabled = false
                 model.leave()

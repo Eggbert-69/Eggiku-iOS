@@ -163,12 +163,13 @@ struct SeriesScreen: View {
         let nextID = record.next?.id
         return ScrollView {
             LazyVStack(spacing: 0) {
+                ReadingTimeCard(series: series)
                 // The saved list stays usable, but you should know it may be out of date.
                 if let problem, !list.isEmpty {
                     Text("Couldn't check for new chapters. \(problem)").font(.footnote).foregroundStyle(palette.sub).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
                 }
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, chapter in
-                    row(chapter, record.marks[chapter.id], isNext: chapter.id == nextID)
+                    row(chapter, record.marks[chapter.id], record.times?[chapter.id], isNext: chapter.id == nextID)
                         .overlay(alignment: .top) { if index > 0 { RowLine() } }
                         .background(palette.row)
                         .clipShape(.rect(topLeadingRadius: index == 0 ? 26 : 0, bottomLeadingRadius: index == list.count - 1 ? 26 : 0,
@@ -207,7 +208,7 @@ struct SeriesScreen: View {
         }
     }
 
-    private func row(_ chapter: Chapter, _ mark: ReadMark?, isNext: Bool) -> some View {
+    private func row(_ chapter: Chapter, _ mark: ReadMark?, _ time: Double?, isNext: Bool) -> some View {
         Button { actions.read(series, chapter, "series-cover") } label: {
             HStack {
                 Text(chapter.label).font(.callout.weight(.semibold)).foregroundStyle(palette.ink)
@@ -216,7 +217,7 @@ struct SeriesScreen: View {
                     Image(systemName: "arrow.down.circle.fill").font(.footnote).foregroundStyle(palette.sub).accessibilityLabel("Downloaded")
                 }
                 Spacer(minLength: 12)
-                Text(status(chapter, mark, isNext)).font(.footnote).foregroundStyle(palette.sub)
+                Text(status(chapter, mark, time, isNext)).font(.footnote).foregroundStyle(palette.sub)
             }
             .padding(.horizontal, 18).frame(minHeight: pose.kind == .folded ? 53 : 56).contentShape(.rect)
         }
@@ -242,7 +243,7 @@ struct SeriesScreen: View {
         return list[(index + 1)...].filter { record.marks[$0.id]?.finished != true }
     }
 
-    private func status(_ chapter: Chapter, _ mark: ReadMark?, _ isNext: Bool) -> String {
+    private func status(_ chapter: Chapter, _ mark: ReadMark?, _ time: Double?, _ isNext: Bool) -> String {
         switch downloads.state(series, chapter) {
         case .waiting: return "Waiting"
         case .saving(let part): return "Saving \(part.formatted(.percent.precision(.fractionLength(0))))"
@@ -251,7 +252,10 @@ struct SeriesScreen: View {
         }
         if let mark, mark.isStarted, !mark.finished { return mark.pageCount > mark.page ? "Page \(mark.page + 1) of \(mark.pageCount)" : "Page \(mark.page + 1)" }
         if isNext { return "Up next" }
-        if let mark, mark.finished { return "Read \(mark.updatedAt.formatted(.dateTime.month(.abbreviated).day()))" }
+        if let mark, mark.finished {
+            let day = "Read \(mark.updatedAt.formatted(.dateTime.month(.abbreviated).day()))"
+            return if let time, time >= 60 { "\(day), \(time.readingTime)" } else { day }
+        }
         return chapter.publishedAt?.formatted(.dateTime.month(.abbreviated).day().year()) ?? ""
     }
 }

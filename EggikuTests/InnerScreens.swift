@@ -13,7 +13,7 @@ import UIKit
     func open(screen: String) async throws { try await draw(screen, size: Self.portrait, name: "inner-\(screen)") }
 
     /// Every line in Settings that opens something.
-    @Test(arguments: ["server", "sync", "backup", "restore", "downloads"])
+    @Test(arguments: ["time", "server", "sync", "backup", "restore", "downloads"])
     func sheets(sheet: String) async throws {
         try await draw("settings-\(sheet)", size: Self.portrait, name: "inner-settings-\(sheet)")
         try await draw("settings-\(sheet)", size: CGSize(width: 466, height: 678), name: "folded-settings-\(sheet)")

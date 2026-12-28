@@ -15,7 +15,7 @@ private func manga(_ source: Int64, _ url: String, _ title: String, tags: [Strin
     categories.forEach { m.number(17, $0) }
     if let favorite { m.number(100, favorite ? 1 : 0) }
     var h = WireWriter()
-    h.text(1, "/chapter/\(ch)"); h.number(2, 1_760_000_123_000)
+    h.text(1, "/chapter/\(ch)"); h.number(2, 1_760_000_123_000); h.number(3, 240_000)
     m.data(104, h.bytes)
     m.number(109, 7)
     m.text(1100, "something newer than this app")
@@ -36,6 +36,7 @@ private func backup(_ mangas: [[UInt8]], sources: [(Int64, String)]) -> Data {
     #expect(title.favorite && title.version == 7 && title.categories == [2])
     #expect(title.chapters == [AndroidChapter(url: "/chapter/\(ch)", name: "Ch.1", read: true, lastPageRead: 4, changedAt: Date(timeIntervalSince1970: 1_760_000_000), version: 3)])
     #expect(title.history["/chapter/\(ch)"] == Date(timeIntervalSince1970: 1_760_000_123))
+    #expect(title.durations == ["/chapter/\(ch)": 240])
     let choices = BackupChoices(read)
     #expect(choices.titles.map(\.id) == [one] && choices.titles[0].categories == ["Up next"] && choices.titles[0].readCount == 1)
 }

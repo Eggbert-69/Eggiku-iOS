@@ -1,7 +1,7 @@
 import EggikuSourceAPI
 import SwiftUI
 
-enum LibraryOrder: String, CaseIterable { case recent = "Recent", title = "Title", unread = "Most unread", added = "Date added" }
+enum LibraryOrder: String, CaseIterable { case recent = "Recent", title = "Title", unread = "Most unread", quickest = "Quickest to catch up", added = "Date added" }
 
 /// Your categories along the top, one slim card for what you're reading, then every cover.
 struct LibraryScreen: View {
@@ -53,10 +53,14 @@ struct LibraryScreen: View {
         } else {
             list = inside.filter { $0.id != card && (!unreadOnly || $0.left > 0) }
         }
+        let pace = order == .quickest ? library.secondsPerChapter() : nil
         return list.sorted { a, b in
             switch order {
             case .title: a.series.title.localizedStandardCompare(b.series.title) == .orderedAscending
             case .added: a.addedAt > b.addedAt
+            // Ones you've finished go last.
+            case .quickest where (a.left > 0) != (b.left > 0): a.left > 0
+            case .quickest where a.left > 0: library.catchUp(a, usual: pace) < library.catchUp(b, usual: pace)
             case .unread where a.left != b.left: a.left > b.left
             default: (a.lastReadAt ?? a.addedAt) > (b.lastReadAt ?? b.addedAt)
             }

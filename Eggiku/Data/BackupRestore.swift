@@ -115,7 +115,7 @@ final class BackupRestore {
             var arrivals: [LibraryStore.Arrival] = []
             for title in group {
                 if let series = found[title.seriesID], SafeSeries.isSafe(series) {
-                    arrivals.append(LibraryStore.Arrival(series: series, marks: Self.marks(title), categories: title.categories, lastRead: title.history.values.max()))
+                    arrivals.append(Self.arrival(title, series: series))
                 } else {
                     results[title.id] = .skipped(found[title.seriesID] == nil ? "No longer on MangaDex" : "Not confirmed safe")
                     picked.remove(title.id)
@@ -172,6 +172,27 @@ final class BackupRestore {
                 return
             }
         }
+    }
+
+    /// Everything a backup knows about one series: progress, time spent, and the chapter you opened last.
+    static func arrival(_ title: BackupChoices.Title, series: Series) -> LibraryStore.Arrival {
+        let marks = Self.marks(title)
+        var history: HistoryItem?, times: [String: Double] = [:]
+        let names = Dictionary(title.chapters.map { ($0.url, $0) }) { first, _ in first }
+        for (url, seconds) in title.durations {
+            if let id = title.catalog.chapterID(url, seriesID: title.seriesID) { times[id] = max(times[id] ?? 0, seconds) }
+        }
+        for (url, visit) in title.history where visit.timeIntervalSince1970 > 0 && visit <= .now && visit > history?.readAt ?? .distantPast {
+            guard let id = title.catalog.chapterID(url, seriesID: title.seriesID) else { continue }
+            let name = names[url]?.name ?? ""
+            let chapter = Chapter(id: id, seriesID: title.seriesID, title: name.isEmpty ? nil : name)
+            // Opened but not read any further still counts as a visit.
+            var mark = marks[id] ?? ReadMark()
+            mark.updatedAt = visit
+            history = HistoryItem(series: series, chapter: chapter, mark: mark)
+        }
+        return LibraryStore.Arrival(series: series, marks: marks, categories: title.categories,
+                                    lastRead: title.history.values.max().map { min($0, .now) }, history: history, times: times)
     }
 
     static func marks(_ title: BackupChoices.Title, chapters: [Chapter] = []) -> [String: ReadMark] {

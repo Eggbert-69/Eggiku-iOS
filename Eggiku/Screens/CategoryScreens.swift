@@ -115,6 +115,8 @@ struct CategoryChoiceScreen: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss(); done() } } }
         }
         .presentationDetents([.medium, .large])
+        // Covers showing through made the names hard to read.
+        .presentationBackground(.thickMaterial)
         .modifier(NameAlert(title: "New category", action: "Add", isShown: $adds, text: $text, isFree: library.freeName(text) != nil) {
             await library.setCategory(text, true, keys: keys)
         })

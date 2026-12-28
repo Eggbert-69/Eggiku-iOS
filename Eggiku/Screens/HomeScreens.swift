@@ -157,7 +157,7 @@ struct RestoreScreen: View {
                 Section {
                     Button { picksFile = true } label: { WorkingLabel("Choose backup", isWorking: restore.isReading) }.disabled(restore.isReading || restore.isRestoring)
                 } footer: {
-                    Text("Choose a backup made by Eggiku for Android. Settings and downloads aren't restored, and the file isn't changed.")
+                    Text("Choose a backup made by Eggiku for Android. It brings your series, categories, progress, reading times and the last chapter you opened in each. Settings and downloads aren't restored, and the file isn't changed.")
                 }
                 if let problem = restore.problem { Section { Label(problem, systemImage: "exclamationmark.triangle") } }
                 if !restore.results.isEmpty { progress }
