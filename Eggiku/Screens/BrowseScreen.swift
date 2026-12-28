@@ -4,16 +4,14 @@ import SwiftUI
 
 /// Your sources, what's popular and new on the main one, and a search across all of them.
 struct BrowseScreen: View {
-    @Environment(HomeServer.self) private var server
-    @State private var showServer = false
     @Environment(LibraryStore.self) private var library
     @Environment(\.palette) private var palette
     @Environment(\.pose) private var pose
     @Environment(\.actions) private var actions
     @State private var text = ""
-    @State private var results: [Series] = []
+    @State private var results: [String: [Series]] = [:]
     @State private var searching = false
-    @State private var problem: String?
+    @State private var failures: [String: String] = [:]
     @State private var popular: [Series] = []
     @State private var latest: [Series] = []
     @State private var shelfProblem: String?
@@ -48,7 +46,6 @@ struct BrowseScreen: View {
             }
             .padding(.horizontal, pose.side).padding(.bottom, 12).padding(.top, pose.insets.top > 20 ? 0 : 20 - pose.insets.top)
         }
-        .sheet(isPresented: $showServer) { HomeServerScreen() }
         .task(id: trimmed) { await search() }
         .task { if popular.isEmpty { await loadShelves() } }
         .refreshable { if trimmed.isEmpty { await loadShelves() } else { await search() } }
@@ -70,48 +67,18 @@ struct BrowseScreen: View {
             if all.count > fits { Group26 { sourceRows(all.dropFirst(fits)) } }
         }
         .frame(minHeight: pose.kind == .unfolded ? max(0, pose.lowerStart + 4 - top) : nil, alignment: .top)
-        homeSources
         shelves
     }
 
-    @ViewBuilder private var homeSources: some View {
-        let remaining = HomeProvider.allCases.filter { provider in
-            !provider.matches(in: server.sources).contains { server.chosen.contains($0.id) }
-        }
-        if !remaining.isEmpty {
-            SectionTitle(title: "Home server")
-            Group26 {
-                ForEach(remaining, id: \.rawValue) { provider in
-                    if provider != remaining.first { RowLine() }
-                    let matches = provider.matches(in: server.sources)
-                    Button {
-                        if server.isSignedIn, matches.count == 1, let source = matches.first {
-                            server.choose(source, true)
-                        } else {
-                            showServer = true
-                        }
-                    } label: {
-                        SettingRow(title: "\(provider.rawValue)") {
-                            if !server.isSignedIn { Text("Sign in") }
-                            else if matches.isEmpty { Text("Unavailable") }
-                            else if matches.count > 1 { Text("Choose") }
-                            else { Text("Enable") }
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.tapOnly)
-                }
-            }
-            Text("These sources need English extensions on your Suwayomi server. After installing one, tap its row and check for new sources.")
-                .font(.footnote).foregroundStyle(palette.sub)
-        }
+    private func displayName(_ source: any ComicSource) -> String {
+        source.id.hasPrefix(SuwayomiSource.prefix) ? source.name + " (server)" : source.name
     }
 
     private func sourceRows(_ sources: ArraySlice<any ComicSource>) -> some View {
         ForEach(Array(sources), id: \.id) { source in
             if source.id != sources.first?.id { RowLine() }
             Button { actions.browse(source.id, .popular) } label: {
-                SettingRow(title: "\(source.name)") {
+                SettingRow(title: "\(displayName(source))") {
                     Text("\(library.entries.count { $0.series.sourceID == source.id }) in library")
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
                 }
@@ -122,13 +89,19 @@ struct BrowseScreen: View {
     }
 
     @ViewBuilder private var found: some View {
-        if let problem, results.isEmpty {
-            ContentUnavailableView("Search didn't work", systemImage: "wifi.exclamationmark", description: Text(problem)).padding(.top, 60)
-        } else if results.isEmpty {
-            if searching { ProgressView().frame(maxWidth: .infinity).padding(.top, 80) } else { ContentUnavailableView.search(text: trimmed) }
-        } else {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: columns), spacing: 18) {
-                ForEach(results, id: \.key) { SeriesTile(series: $0, place: "found") }
+        if searching { ProgressView().frame(maxWidth: .infinity) }
+        if !searching && results.isEmpty && failures.isEmpty { ContentUnavailableView.search(text: trimmed) }
+        ForEach(library.sources.all, id: \.id) { source in
+            if let items = results[source.id], !items.isEmpty {
+                SectionTitle(title: "\(displayName(source))")
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: columns), spacing: 18) {
+                    ForEach(items, id: \.key) { SeriesTile(series: $0, place: "found") }
+                }
+            }
+        }
+        ForEach(library.sources.all, id: \.id) { source in
+            if let message = failures[source.id] {
+                Text("\(displayName(source)) — \(message)").font(.footnote).foregroundStyle(palette.sub)
             }
         }
     }
@@ -174,17 +147,29 @@ struct BrowseScreen: View {
 
     private func search() async {
         let query = trimmed
-        guard !query.isEmpty else { results = []; problem = nil; return }
-        searching = true
-        defer { if query == trimmed { searching = false } }
+        results = [:]
+        failures = [:]
+        searching = !query.isEmpty
+        guard !query.isEmpty else { return }
+        defer { if query == trimmed && !Task.isCancelled { searching = false } }
         do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-        var all: [Series] = []
-        var failure: String?
-        for source in library.sources.all {
-            do { all += try await source.search(SearchQuery(text: query), page: 1).items } catch { failure = error.plainMessage }
+        // Show fast catalogs immediately, even when another provider is blocked.
+        await withTaskGroup(of: (String, [Series], SourceError?).self) { group in
+            for source in library.sources.all {
+                group.addTask {
+                    do {
+                        let page = try await source.search(SearchQuery(text: query), page: 1)
+                        return (source.id, page.items, nil)
+                    } catch {
+                        return (source.id, [], (error as? SourceError) ?? .serverUnavailable)
+                    }
+                }
+            }
+            for await (id, items, failure) in group {
+                guard !Task.isCancelled, query == trimmed else { group.cancelAll(); return }
+                if let failure { failures[id] = failure.plainMessage }
+                if !items.isEmpty { results[id] = items }
+            }
         }
-        guard !Task.isCancelled else { return }
-        withAnimation(Motion.quick) { results = all }
-        problem = failure
     }
 }

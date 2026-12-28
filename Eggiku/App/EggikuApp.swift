@@ -29,7 +29,12 @@ struct EggikuApp: App {
         #endif
         _settings = State(initialValue: AppSettings())
         let folder = URL.applicationSupportDirectory.appending(path: "Library")
-        let sources = SourceRegistry(all: [MangaDexSource(transport: WebTransport()), LocalSource()])
+        let web = WebTransport()
+        var builtIn: [any ComicSource] = [MangaDexSource(transport: web), LocalSource()]
+        for provider in HomeProvider.allCases {
+            builtIn.append(DirectSource(provider: provider, transport: web))
+        }
+        let sources = SourceRegistry(all: builtIn)
         let library = LibraryStore(folder: folder, sources: sources)
         _library = State(initialValue: library)
         _server = State(initialValue: HomeServer(registry: sources, secrets: KeychainSecrets()))

@@ -28,7 +28,19 @@ enum Demo {
 
     static func library() -> LibraryStore {
         let folder = URL.temporaryDirectory.appending(path: "demo-\(UUID().uuidString)")
-        return LibraryStore(folder: folder, sources: SourceRegistry(all: [DemoSource()]))
+        var sources: [any ComicSource] = [DemoSource()]
+        if screen == "browse" {
+            for provider in HomeProvider.allCases {
+                sources.append(DirectSource(provider: provider, transport: OfflineCatalog()))
+            }
+        }
+        return LibraryStore(folder: folder, sources: SourceRegistry(all: sources))
+    }
+
+    private nonisolated struct OfflineCatalog: HTTPTransport {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            throw SourceError.offline
+        }
     }
 
     /// Nothing here is connected or kept.

@@ -3,7 +3,7 @@ import EggikuSuwayomi
 import Foundation
 import Observation
 
-enum HomeProvider: String, CaseIterable {
+nonisolated enum HomeProvider: String, CaseIterable, Sendable {
     case mangaDemon = "Manga Demon"
     case oneManga = "1Manga.co"
     case atsumaru = "Atsumaru"
