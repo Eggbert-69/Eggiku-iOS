@@ -15,7 +15,8 @@ struct GlassCircle: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(palette.ink)
                 .frame(width: size, height: size)
-                .contentShape(.circle)
+                // A little bigger than it looks, so a tap on the edge still counts.
+                .contentShape(Circle().inset(by: -5))
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.tint(palette.panel).interactive(), in: .circle)

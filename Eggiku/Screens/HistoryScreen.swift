@@ -34,6 +34,8 @@ struct HistoryScreen: View {
     @GestureState(resetTransaction: Transaction(animation: Motion.move)) private var pull: CGFloat = 0
     @State private var clears = false
     @State private var forgetting: HistoryItem?
+    /// Goes up with each tap, so only the last one counts when several come quickly.
+    @State private var taps = 0
 
     // MARK: Sizes
 
@@ -62,6 +64,13 @@ struct HistoryScreen: View {
         return Motion.adapted(Motion.move, reduce: reduceMotion)
     }
 
+    private var swap: Animation {
+        #if DEBUG
+        if Demo.screen == "historytour" { return Motion.quick.speed(0.12) }
+        #endif
+        return Motion.adapted(Motion.quick, reduce: reduceMotion)
+    }
+
     private var items: [HistoryItem] {
         guard let order else { return library.history }
         let byKey = Dictionary(library.history.map { ($0.id, $0) }) { first, _ in first }
@@ -84,6 +93,12 @@ struct HistoryScreen: View {
                     .allowsHitTesting(pageIsOpen)
                     .accessibilityHidden(!pageIsOpen)
                 if isFlying, !reduceMotion, let index { flyingCover(page, index) }
+                // Both Back buttons are faded out while one page turns into the other, and a faded button can't be tapped.
+                if isOpen, isFlying || !pageIsOpen {
+                    Color.clear.frame(width: pose.side + 54, height: headerHeight).contentShape(.rect)
+                        .onTapGesture { if pageIsOpen { closePage() } else { closeLog() } }
+                        .accessibilityHidden(true)
+                }
             }
         }
         .coordinateSpace(.named(InlinePage.space))
@@ -164,7 +179,8 @@ struct HistoryScreen: View {
                         .frame(width: size.width, height: size.height)
                         .clipShape(.rect(cornerRadius: 14))
                         .zoomSource(zoomID, cornerRadius: 14)
-                        .shadow(color: .black.opacity(0.3), radius: 6, y: 4)
+                        // The shadow of a plain shape is far cheaper to draw while scrolling than the shadow of a picture.
+                        .background(.black.shadow(.drop(color: .black.opacity(0.3), radius: 6, y: 4)), in: .rect(cornerRadius: 14))
                         // While its page is open, this cover is over there.
                         .opacity(isSelected && page != nil && !reduceMotion ? 0 : isSelected ? 1 : 1 - 0.45 * open)
                         // The ring stays with the strip, and fades back in as the cover comes home to it.
@@ -172,6 +188,7 @@ struct HistoryScreen: View {
                             RoundedRectangle(cornerRadius: 17).inset(by: -4).strokeBorder(palette.ink, lineWidth: 2)
                                 .modifier(Fade(progress: isSelected ? min(open, 1 - pageOpen) : 0, from: 0, to: 1))
                         }
+                        .animation(swap, value: isSelected)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(item.series.title).font(.system(size: 18, weight: .semibold)).foregroundStyle(palette.ink)
                         Text(item.chapter.label).font(.system(size: 15)).foregroundStyle(palette.sub).padding(.top, 2)
@@ -231,9 +248,10 @@ struct HistoryScreen: View {
         return LogPane(item: item, topHeight: pose.kind == .unfolded ? pose.lowerStart + 8 - pose.insets.top - headerHeight - 4 : nil) { openPage(item.series) } read: { chapter in
             actions.read(item.series, chapter, "history-\(item.series.key.fileName)")
         }
+        // Another series fades in with a small rise. The one it replaces has already gone, so the two are never on screen together.
+        .modifier(Rise(isNew: isOpen, animation: swap, still: reduceMotion))
         .id(item.id)
-        // Another series fades in with a small rise. The one it replaces just goes.
-        .transition(.asymmetric(insertion: reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 14)), removal: .identity))
+        .transition(.identity)
         .frame(width: max(0, pose.size.width - pose.insets.leading - pose.insets.trailing - paneX))
         .padding(.top, headerHeight)
         .modifier(PaneMove(open: open, page: pageOpen, origin: origin, still: reduceMotion))
@@ -243,17 +261,22 @@ struct HistoryScreen: View {
     }
 
     private func tapped(_ item: HistoryItem) {
+        taps += 1
+        let tap = taps
         if isOpen {
             if selected == item.id { return openPage(item.series) }
             Task {
                 await library.prepare(item.series)
-                withAnimation(Motion.adapted(Motion.quick, reduce: reduceMotion)) { selected = item.id }
+                guard tap == taps, isOpen else { return }
+                // Not animated here: an animated swap keeps the old log on screen until the new one has finished arriving.
+                withTransaction(Transaction(animation: nil)) { selected = item.id }
             }
             return
         }
         Task {
             // Filled in before it shows, so nothing pops in halfway.
             await library.prepare(item.series)
+            guard tap == taps else { return }
             if order == nil { order = library.history.map(\.id) }
             selected = item.id
             // One pass to put the log in place at its starting point, then it moves.
@@ -262,6 +285,14 @@ struct HistoryScreen: View {
     }
 
     private func closeLog() {
+        // Taps still waiting for a series to load mustn't open the log again.
+        taps += 1
+        if track.waitsForHero {
+            // The series page was asked for, but hasn't set off yet.
+            track.waitsForHero = false
+            (page, isFlying) = (nil, false)
+            actions.hideTabs(false)
+        }
         withAnimation(move, completionCriteria: .logicallyComplete) { isOpen = false } completion: { if !isOpen { order = nil } }
     }
 
@@ -357,7 +388,8 @@ struct HistoryScreen: View {
     }
 
     private func starts(_ value: DragGesture.Value) -> Bool {
-        isOpen && value.startLocation.x < 28 && value.translation.width > abs(value.translation.height)
+        // Not from the bar at the top, where a slightly slipped tap on Back would count as a swipe.
+        isOpen && value.startLocation.x < 28 && value.startLocation.y > headerHeight && value.translation.width > abs(value.translation.height)
     }
 
     #if DEBUG
@@ -369,9 +401,10 @@ struct HistoryScreen: View {
         tapped(item)
         if screen == "historytour" {
             // In slow motion, so a recording catches the middle of each move. The last one turns round halfway.
-            let steps: [() -> Void] = [{ openPage(item.series) }, closePage, closeLog, { tapped(item) }, closeLog, { withAnimation(move) { isOpen = true } }]
+            let other = library.history.first { $0.id != item.id } ?? item
+            let steps: [() -> Void] = [{ tapped(other) }, { tapped(item) }, { openPage(item.series) }, closePage, closeLog, { tapped(item) }, closeLog, { withAnimation(move) { isOpen = true } }]
             for (index, step) in steps.enumerated() {
-                try? await Task.sleep(for: .seconds(index == 5 ? 1.2 : 5))
+                try? await Task.sleep(for: .seconds(index == 7 ? 1.2 : 5))
                 step()
             }
             return
@@ -460,6 +493,24 @@ private struct LogPane: View {
         var words = list.isEmpty ? "\(read) read" : "\(read) of \(list.count) read"
         if time.total >= 1 { words += ", \(time.total.spent)" }
         return words
+    }
+}
+
+/// Brings in a log that has just replaced another. The first one has its own way in.
+private struct Rise: ViewModifier {
+    var animation: Animation
+    var still: Bool
+    @State private var progress: CGFloat
+
+    init(isNew: Bool, animation: Animation, still: Bool) {
+        self.animation = animation
+        self.still = still
+        _progress = State(initialValue: isNew ? 0 : 1)
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(progress).offset(y: still ? 0 : 14 * (1 - progress))
+            .onAppear { if progress < 1 { withAnimation(animation) { progress = 1 } } }
     }
 }
 

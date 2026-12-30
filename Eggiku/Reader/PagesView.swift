@@ -7,9 +7,12 @@ struct PagesView: UIViewControllerRepresentable {
     var margin: CGFloat
     var mode: ReadingMode
     var endPage: Bool
+    /// Pinching changed the side margins.
+    var setMargin: (Double) -> Void
 
     func makeUIViewController(context: Context) -> PagesController { PagesController(model: model) }
     func updateUIViewController(_ controller: PagesController, context: Context) {
+        controller.marginChanged = setMargin
         controller.apply(pages: model.pages, generation: model.generation, margin: margin, mode: mode, jump: model.jump, endPage: endPage)
     }
 }
@@ -48,6 +51,10 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     static let maxZoom: CGFloat = 4
     /// The spot on a page that stays under your fingers while pinching.
     private var pinch: (page: Int, x: CGFloat, y: CGFloat, zoom: CGFloat)?
+    /// The margins and page width when the pinch began.
+    private var pinchStart: (margin: CGFloat, width: CGFloat) = (0, 0)
+    var marginChanged: ((Double) -> Void)?
+    static let maxMargin: CGFloat = 200
 
     init(model: ReaderModel) {
         self.model = model
@@ -109,7 +116,8 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
             collection.visibleCells.forEach { ($0 as? PageCell)?.zooms = mode == .pages }
             changed = true
         }
-        if layout.margin != margin {
+        // Mid-pinch, your fingers decide.
+        if pinch == nil, layout.margin != margin {
             layout.margin = margin
             changed = true
         }
@@ -177,16 +185,54 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         case .began:
             model.hideControls()
             collection.isScrollEnabled = false
-            pinch = self.spot(at: point)
+            SmoothScrolling.shared.hold(self, true)
+            beginPinch(at: point)
         case .changed:
-            guard let pinch, gesture.numberOfTouches > 1 else { return }
-            setZoom(pinch.zoom * gesture.scale, keeping: pinch, under: point)
+            guard gesture.numberOfTouches > 1 else { return }
+            changePinch(by: gesture.scale, at: point)
         default:
             collection.isScrollEnabled = true
-            pinch = nil
-            // Almost all the way out counts as all the way out.
-            if layout.zoom < 1.05, let spot = self.spot(at: point) { setZoom(1, keeping: spot, under: point) }
+            SmoothScrolling.shared.hold(self, false)
+            endPinch(at: point)
         }
+    }
+
+    private var marginLimit: CGFloat { min(Self.maxMargin, collection.bounds.width * 0.3) }
+
+    func beginPinch(at point: CGPoint) {
+        pinch = spot(at: point)
+        let margin = min(layout.margin, marginLimit)
+        pinchStart = (margin, (collection.bounds.width - margin * 2) * layout.zoom)
+    }
+
+    /// Pinching in from normal size narrows the page. Pinching out uses the margins up first, then zooms in.
+    func changePinch(by scale: CGFloat, at point: CGPoint) {
+        guard let pinch else { return }
+        // Zoomed in already, a pinch only zooms.
+        guard pinch.zoom <= 1.01 else { return setZoom(pinch.zoom * scale, keeping: pinch, under: point) }
+        let full = collection.bounds.width, width = pinchStart.width * scale
+        if width <= full {
+            setZoom(1, margin: min(marginLimit, (full - width) / 2), keeping: pinch, under: point)
+        } else { setZoom(width / full, margin: 0, keeping: pinch, under: point) }
+    }
+
+    func endPinch(at point: CGPoint) {
+        guard let began = pinch else { return }
+        defer { pinch = nil }
+        guard let spot = self.spot(at: point) else { return }
+        guard began.zoom <= 1.01 else {
+            // Almost all the way out counts as all the way out.
+            if layout.zoom < 1.05 { setZoom(1, keeping: spot, under: point) }
+            return
+        }
+        // Just past the edges means no margins. Any further was a look up close, so your margins come back afterwards.
+        if layout.zoom > (pinchStart.margin > 0 ? 1.15 : 1.05) {
+            let width = collection.bounds.width * layout.zoom
+            return setZoom(width / (collection.bounds.width - pinchStart.margin * 2), margin: pinchStart.margin, keeping: spot, under: point)
+        }
+        let margin = layout.margin < 5 ? 0 : layout.margin.rounded()
+        setZoom(1, margin: margin, keeping: spot, under: point)
+        if margin != pinchStart.margin { marginChanged?(Double(margin)) }
     }
 
     @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
@@ -213,10 +259,11 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         return (page, (spot.x - frame.minX) / max(1, frame.width), (spot.y - frame.minY) / max(1, frame.height), layout.zoom)
     }
 
-    func setZoom(_ zoom: CGFloat, keeping spot: (page: Int, x: CGFloat, y: CGFloat, zoom: CGFloat), under point: CGPoint) {
+    func setZoom(_ zoom: CGFloat, margin: CGFloat? = nil, keeping spot: (page: Int, x: CGFloat, y: CGFloat, zoom: CGFloat), under point: CGPoint) {
         guard mode == .scroll, layout.frames.indices.contains(spot.page) else { return }
         isPlacing = true
         layout.zoom = min(Self.maxZoom, max(1, zoom))
+        if let margin { layout.margin = margin }
         layout.invalidateLayout()
         let size = collection.bounds.size
         let (frames, content) = layout.makeFrames(for: size)
@@ -412,7 +459,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
             let request = part.pages[index - part.start].request
             let width = pixelWidth
             prefetches[index] = Task { [weak self, model] in
-                _ = try? await ImageLoader.shared.image(request, width: width, report: { await model.report($0) })
+                _ = try? await ImageLoader.shared.picture(request, width: width, report: { await model.report($0) })
                 self?.prefetches[index] = nil
             }
         }
@@ -459,13 +506,24 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         return false
     }
 
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { landed() }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        SmoothScrolling.shared.hold(self, false)
+        landed()
+    }
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         isGuided = false
+        SmoothScrolling.shared.hold(self, false)
         landed()
     }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate { landed() }
+        guard !decelerate else { return }
+        SmoothScrolling.shared.hold(self, false)
+        landed()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        SmoothScrolling.shared.hold(self, false)
     }
 
     func landed() {
@@ -491,7 +549,10 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         if model.hasMoved, isAtEnd { report() }
     }
 
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { model.hideControls() }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        SmoothScrolling.shared.hold(self, true)
+        model.hideControls()
+    }
 }
 
 final class PageStrip: UICollectionView {
@@ -503,8 +564,39 @@ final class PageStrip: UICollectionView {
     }
 }
 
+/// Shows a picture that fits inside it. A very tall one is several pieces stacked, so each reaches the screen quickly.
+final class PictureView: UIView {
+    private var picture: Picture?
+    private(set) var pieces: [UIImageView] = []
+
+    func show(_ picture: Picture?) {
+        self.picture = picture
+        pieces.forEach { $0.removeFromSuperview() }
+        pieces = picture?.pieces.map { UIImageView(image: $0) } ?? []
+        pieces.forEach(addSubview)
+        setNeedsLayout()
+        layoutIfNeeded()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let size = picture?.size, size.width > 0, size.height > 0, bounds.width > 0 else { return }
+        let scale = min(bounds.width / size.width, bounds.height / size.height)
+        let width = size.width * scale, top = (bounds.height - size.height * scale) / 2
+        let pixel = max(1, traitCollection.displayScale)
+        var past: CGFloat = 0, y = top
+        for (index, piece) in pieces.enumerated() {
+            past += piece.image?.size.height ?? 0
+            // Pieces meet on whole pixels, so no line shows between them.
+            let bottom = index == pieces.count - 1 ? top + size.height * scale : ((top + past * scale) * pixel).rounded() / pixel
+            piece.frame = CGRect(x: (bounds.width - width) / 2, y: y, width: width, height: bottom - y)
+            y = bottom
+        }
+    }
+}
+
 final class PageCell: UICollectionViewCell, UIScrollViewDelegate {
-    private let picture = UIImageView()
+    private let picture = PictureView()
     /// Lets a single page be zoomed when pages are turned one at a time.
     private let scroller = UIScrollView()
     private let label = UILabel()
@@ -514,7 +606,6 @@ final class PageCell: UICollectionViewCell, UIScrollViewDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentView.backgroundColor = UIColor(white: 0.09, alpha: 1)
-        picture.contentMode = .scaleAspectFit
         scroller.delegate = self
         scroller.contentInsetAdjustmentBehavior = .never
         scroller.showsVerticalScrollIndicator = false
@@ -574,7 +665,7 @@ final class PageCell: UICollectionViewCell, UIScrollViewDelegate {
         super.prepareForReuse()
         resetZoom()
         task?.cancel()
-        picture.image = nil
+        picture.show(nil)
         picture.layer.removeAllAnimations()
         retry.isHidden = true
     }
@@ -588,12 +679,12 @@ final class PageCell: UICollectionViewCell, UIScrollViewDelegate {
         task?.cancel()
         task = Task { [weak self] in
             do {
-                let image = try await ImageLoader.shared.image(request, width: width, report: report)
+                let image = try await ImageLoader.shared.picture(request, width: width, report: report)
                 guard !Task.isCancelled, let self else { return }
                 ratio(image.size.height / max(1, image.size.width))
                 self.label.isHidden = true
                 self.picture.alpha = 0
-                self.picture.image = image
+                self.picture.show(image)
                 UIView.animate(withDuration: 0.2, delay: 0, options: [.allowUserInteraction]) { self.picture.alpha = 1 }
             } catch {
                 guard !Task.isCancelled, let self else { return }

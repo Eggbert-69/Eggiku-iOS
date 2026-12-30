@@ -52,7 +52,7 @@ struct SettingsScreen: View {
                         RowLine()
                         link("Home server", server.isSignedIn ? "Signed in" : "Not set up", .server)
                         RowLine()
-                        link("Sync with Eggiku", sync.isOn ? "On" : sync.hasKey ? "Off" : "Not set up", .sync)
+                        link("Sync with Eggiku", sync.needsKey ? "Needs your key" : sync.isOn ? "On" : sync.hasKey ? "Off" : "Not set up", .sync)
                         RowLine()
                         link("Library backup", "", .backup)
                         RowLine()

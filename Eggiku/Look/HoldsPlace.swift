@@ -46,6 +46,7 @@ private struct HoldsPlace: ViewModifier {
     func body(content: Content) -> some View {
         content
             .tracksScroll(track, $position)
+            .scrollsSmoothly()
             .onChange(of: pose.kind) { turn.last = (track.offset, above, .now) }
             .onChange(of: above) { _, new in
                 // Only a fold moves you. The space above can change for other reasons, like a longer title.

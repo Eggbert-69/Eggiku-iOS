@@ -280,6 +280,22 @@ private actor FakeSync: HTTPTransport {
         #expect(sync.isOn && sync.included == [one])
     }
 
+    @Test func aNewPhoneAsksForTheKeyInsteadOfSayingItsOn() async {
+        // What iPhone's own transfer leaves behind: every setting, and no keys.
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        defaults.set(true, forKey: "sync.on")
+        defaults.set("https://sync.example.com", forKey: "sync.address")
+        let store = LibraryStore(folder: temporary(), sources: SourceRegistry(all: [FakeDex()])), fake = FakeSync(), secrets = MemorySecrets()
+        let sync = SyncStore(library: store, folder: temporary(), secrets: secrets, defaults: defaults, transport: fake)
+        #expect(sync.needsKey)
+        await sync.sync(asked: true)
+        #expect(await fake.asked == 0)
+        #expect(sync.needsKey && sync.lastSync == nil)
+        await sync.turnOn(address: sync.address, key: "fixture")
+        #expect(sync.isOn && !sync.needsKey && sync.problem == nil)
+        #expect(secrets.read("sync-device")?.isEmpty == false)
+    }
+
     @Test func aDamagedRecordPausesSync() async throws {
         let folder = temporary()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

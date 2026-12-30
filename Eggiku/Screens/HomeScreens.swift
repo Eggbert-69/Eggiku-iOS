@@ -78,9 +78,9 @@ struct SyncScreen: View {
     var body: some View {
         NavigationStack {
             Form {
-                if sync.isOn { status } else { setUp }
+                if sync.isOn, !sync.needsKey { status } else { setUp }
                 if let problem = sync.problem { Section { Label(problem, systemImage: "exclamationmark.triangle") } }
-                if sync.isOn { series }
+                if sync.isOn, !sync.needsKey { series }
             }
             .navigationTitle("Sync with Eggiku").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }
@@ -90,6 +90,9 @@ struct SyncScreen: View {
     }
 
     @ViewBuilder private var setUp: some View {
+        if sync.needsKey {
+            Section { Label("Enter your API key again. Keys stay on the iPhone they were entered on, so nothing syncs here until you do.", systemImage: "key") }
+        }
         Section {
             TextField("Address", text: $address, prompt: Text(verbatim: "sync.example.com"))
                 .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -100,6 +103,7 @@ struct SyncScreen: View {
         Section {
             Button { Task { await sync.turnOn(address: address, key: key); if sync.isOn { key = "" } } } label: { WorkingLabel("Turn on", isWorking: sync.isSyncing) }
                 .disabled(sync.isSyncing || address.isEmpty || (key.isEmpty && !sync.hasKey))
+            if sync.needsKey { Button("Turn off", role: .destructive) { sync.turnOff() } }
             if sync.hasKey { Button("Forget API key", role: .destructive) { sync.turnOff(forgetKey: true) } }
         } footer: { Text("Turning this on syncs what you've read in every series it can, now and as you add more. It's a good idea to save a Library backup first.") }
     }

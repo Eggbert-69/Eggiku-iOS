@@ -35,6 +35,7 @@ struct SourceScreen: View {
             ending.frame(maxWidth: .infinity).padding(.top, items.isEmpty ? 80 : 24).padding(.bottom, 40)
         }
         .scrollIndicators(.hidden)
+        .scrollsSmoothly()
         .navigationTitle(library.sources.source(sourceID)?.name ?? "Source").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

@@ -38,7 +38,9 @@ private struct ReaderContent: View {
     private var inset: CGFloat { pose.kind == .folded ? 14 : 20 }
 
     var body: some View {
-        PagesView(model: model, margin: margin, mode: settings.readingMode, endPage: settings.endPage)
+        PagesView(model: model, margin: margin, mode: settings.readingMode, endPage: settings.endPage) { [folded = pose.kind == .folded] margin in
+            if folded { settings.foldedMargin = margin } else { settings.unfoldedMargin = margin }
+        }
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) {
                 // With the phone open, messages sit in the first half, off the crease.
@@ -156,7 +158,7 @@ struct ReadingOptions: View {
                 }
                 RowLine()
                 SettingRow(title: folded ? "Side margins, folded" : "Side margins, unfolded") {
-                    Slider(value: folded ? $settings.foldedMargin : $settings.unfoldedMargin, in: 0...90) { Text("Side margins") }.frame(maxWidth: 240)
+                    Slider(value: folded ? $settings.foldedMargin : $settings.unfoldedMargin, in: 0...(folded ? 120 : 200)) { Text("Side margins") }.frame(maxWidth: 240)
                 }
                 RowLine()
                 SettingRow(title: "End page between chapters") { Toggle("End page between chapters", isOn: $settings.endPage).labelsHidden().tint(.green) }

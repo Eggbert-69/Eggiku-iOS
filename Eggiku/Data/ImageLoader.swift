@@ -3,13 +3,37 @@ import EggikuSuwayomi
 import ImageIO
 import UIKit
 
+/// A decoded picture, ready to draw. Very tall ones are cut into pieces.
+nonisolated final class Picture: Sendable {
+    let size: CGSize
+    let pieces: [UIImage]
+    /// The tallest piece, in pixels.
+    static let tallest = 2048
+
+    init(_ image: UIImage) {
+        size = image.size
+        // Done here, off the main thread. Otherwise it happens in the frame where the picture first appears, and scrolling stutters.
+        func ready(_ image: UIImage) -> UIImage { image.preparingForDisplay() ?? image }
+        guard let whole = image.cgImage, whole.height > Self.tallest * 2 else {
+            pieces = [ready(image)]
+            return
+        }
+        let parts = stride(from: 0, to: whole.height, by: Self.tallest).compactMap { top in
+            whole.cropping(to: CGRect(x: 0, y: top, width: whole.width, height: min(Self.tallest, whole.height - top))).map { ready(UIImage(cgImage: $0)) }
+        }
+        pieces = parts.reduce(0) { $0 + $1.size.height } == size.height ? parts : [ready(image)]
+    }
+
+    var cost: Int { pieces.reduce(0) { $0 + ($1.cgImage?.bytesPerRow ?? 0) * ($1.cgImage?.height ?? 0) } }
+}
+
 /// Downloads, resizes and decodes images off the main thread, and keeps memory bounded.
 actor ImageLoader {
     static let shared = ImageLoader()
 
-    private let memory = NSCache<NSString, UIImage>()
+    private let memory = NSCache<NSString, Picture>()
     private struct Load {
-        var task: Task<UIImage, any Error>
+        var task: Task<Picture, any Error>
         var waiting: Set<UUID>
     }
     private var running: [String: Load] = [:]
@@ -28,12 +52,18 @@ actor ImageLoader {
         session = URLSession(configuration: setup)
     }
 
-    /// `width` is in pixels. The image is never made larger than the original.
+    /// For covers, which are never tall enough to be cut up.
     func image(_ request: URLRequest, width: Int, report: (@Sendable (ImageReport) async -> Void)? = nil) async throws -> UIImage {
+        guard let image = try await picture(request, width: width, report: report).pieces.first else { throw Failure.notAnImage }
+        return image
+    }
+
+    /// `width` is in pixels. The picture is never made larger than the original.
+    func picture(_ request: URLRequest, width: Int, report: (@Sendable (ImageReport) async -> Void)? = nil) async throws -> Picture {
         let key = "\(request.url?.absoluteString ?? "")#\(width)"
         if let hit = memory.object(forKey: key as NSString) { return hit }
         let me = UUID()
-        let task: Task<UIImage, any Error>
+        let task: Task<Picture, any Error>
         if let load = running[key] {
             task = load.task
         } else {
@@ -41,7 +71,7 @@ actor ImageLoader {
             task = Task.detached(priority: .userInitiated) {
                 let data = try await Self.fetch(request, session, report: report)
                 try Task.checkCancellation()
-                return try Self.decode(data, width: width)
+                return Picture(try Self.decode(data, width: width))
             }
             running[key] = Load(task: task, waiting: [])
         }
@@ -52,8 +82,7 @@ actor ImageLoader {
         let image = try result.get()
         // Signed out while it was loading: it belongs to nobody now.
         if let url = request.url, url.scheme == SuwayomiServer.scheme, HomeAccess.shared.connection(url.host()) == nil { throw Failure.badStatus(401) }
-        let cost = (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0)
-        memory.setObject(image, forKey: key as NSString, cost: cost)
+        memory.setObject(image, forKey: key as NSString, cost: image.cost)
         return image
     }
 

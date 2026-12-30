@@ -20,6 +20,8 @@ final class SyncStore {
     private(set) var isOn: Bool
     private(set) var address: String
     private(set) var hasKey: Bool
+    /// Settings move to a new iPhone but keys never do, so sync can be on with no way to sign in.
+    var needsKey: Bool { isOn && !hasKey }
     /// Every series that takes part.
     private(set) var included: Set<String> = []
     /// Why a series isn't syncing.
@@ -85,10 +87,11 @@ final class SyncStore {
     // MARK: Setting up
 
     private func client(_ url: URL, _ key: String) -> SyncYomiClient {
-        var device = defaults.string(forKey: "sync.device") ?? ""
+        // Kept with the key, because settings are copied to a new iPhone and two phones can't share one.
+        var device = secrets.read("sync-device") ?? ""
         if device.isEmpty {
             device = UUID().uuidString.lowercased()
-            defaults.set(device, forKey: "sync.device")
+            _ = secrets.save(device, "sync-device")
         }
         return SyncYomiClient(address: url, key: key, deviceID: device, transport: transport)
     }
@@ -172,7 +175,10 @@ final class SyncStore {
     /// `only` keeps the frequent syncs while you read down to the series you're reading.
     func sync(asked: Bool = false, only: Set<String>? = nil) async {
         guard isOn, !isSyncing, asked || nextTry <= .now else { return }
-        guard let url = ServerAddress.parse(address), let key = secrets.read("syncyomi") else { return }
+        guard let url = ServerAddress.parse(address) else { return }
+        let key = secrets.read("syncyomi")
+        if hasKey != (key != nil) { hasKey = key != nil }
+        guard let key else { return }
         isSyncing = true
         defer { isSyncing = false }
         await library.load()

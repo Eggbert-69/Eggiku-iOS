@@ -156,6 +156,66 @@ private func empty(_ folder: URL = temporary()) -> LibraryStore { LibraryStore(f
         window.isHidden = true
     }
 
+    @Test func pinchingInAddsMarginsAndPinchingOutUsesThemUpBeforeZooming() async throws {
+        let (model, controller, window, _) = try await open(3)
+        model.scrub(to: 5)
+        await update(controller, model)
+        var kept: [Double] = []
+        controller.marginChanged = { kept.append($0) }
+        let point = CGPoint(x: 233, y: 250)
+        func pinch(_ scales: CGFloat...) {
+            controller.beginPinch(at: point)
+            scales.forEach { controller.changePinch(by: $0, at: point) }
+            controller.endPinch(at: point)
+        }
+        let spot = try #require(controller.spot(at: point))
+        pinch(0.95, 0.8)
+        #expect(controller.layout.margin == 47 && controller.layout.zoom == 1 && kept == [47])
+        let after = try #require(controller.spot(at: point))
+        #expect(after.page == spot.page && abs(after.y - spot.y) < 0.01)
+        // Never narrower than the limit.
+        pinch(0.2)
+        #expect(controller.layout.margin == 140 && kept.last == 140)
+        // Out to the edges takes the margins away again.
+        pinch(1.5, 466.0 / 186)
+        #expect(controller.layout.margin == 0 && controller.layout.zoom == 1 && kept.last == 0)
+        // A close look keeps the margins you had.
+        pinch(0.8)
+        let count = kept.count
+        pinch(1.2, 3)
+        #expect(controller.layout.zoom > 2.9 && controller.layout.margin == 47 && kept.count == count)
+        pinch(0.1)
+        #expect(controller.layout.zoom == 1 && controller.layout.margin == 47 && kept.count == count)
+        window.isHidden = true
+    }
+
+    @Test func aTallPictureIsCutIntoPiecesThatMeet() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func image(_ height: CGFloat) -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: 80, height: height), format: format).image { $0.fill(CGRect(x: 0, y: 0, width: 80, height: height)) }
+        }
+        #expect(Picture(image(3000)).pieces.count == 1)
+        let tall = Picture(image(9001))
+        #expect(tall.pieces.count == 5 && tall.size == CGSize(width: 80, height: 9001))
+        #expect(tall.pieces.map(\.size.height).reduce(0, +) == 9001)
+        let view = PictureView(frame: CGRect(x: 0, y: 0, width: 466, height: 52431))
+        view.show(tall)
+        #expect(view.pieces.count == 5)
+        for (above, below) in zip(view.pieces, view.pieces.dropFirst()) { #expect(abs(above.frame.maxY - below.frame.minY) < 0.001) }
+        #expect(abs((view.pieces.last?.frame.maxY ?? 0) - 52431) < 1)
+    }
+
+    @Test func fullSpeedIsOnlyAskedForWhileScrolling() {
+        let one = NSObject(), two = NSObject(), smooth = SmoothScrolling()
+        smooth.hold(one, true)
+        smooth.hold(two, true)
+        smooth.hold(one, false)
+        #expect(smooth.isOn)
+        smooth.hold(two, false)
+        #expect(!smooth.isOn)
+    }
+
     @Test func zoomingKeepsTheSpotUnderYourFingersAndYourPlace() async throws {
         let (model, controller, window, _) = try await open(3)
         model.scrub(to: 5)
