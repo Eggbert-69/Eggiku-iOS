@@ -97,6 +97,12 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
 
     @objc private func tapped() { model.toggleControls() }
 
+    /// While the strip moves, the screen runs at full speed and saving waits.
+    private func moves(_ on: Bool) {
+        model.isScrolling = on
+        SmoothScrolling.shared.hold(self, on)
+    }
+
     private var pixelWidth: Int {
         // The wider screen's size, so folding never needs a new download or decode.
         let points = max(view.bounds.width, 640)
@@ -185,14 +191,14 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
         case .began:
             model.hideControls()
             collection.isScrollEnabled = false
-            SmoothScrolling.shared.hold(self, true)
+            moves(true)
             beginPinch(at: point)
         case .changed:
             guard gesture.numberOfTouches > 1 else { return }
             changePinch(by: gesture.scale, at: point)
         default:
             collection.isScrollEnabled = true
-            SmoothScrolling.shared.hold(self, false)
+            moves(false)
             endPinch(at: point)
         }
     }
@@ -507,23 +513,23 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        SmoothScrolling.shared.hold(self, false)
+        moves(false)
         landed()
     }
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         isGuided = false
-        SmoothScrolling.shared.hold(self, false)
+        moves(false)
         landed()
     }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         guard !decelerate else { return }
-        SmoothScrolling.shared.hold(self, false)
+        moves(false)
         landed()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        SmoothScrolling.shared.hold(self, false)
+        moves(false)
     }
 
     func landed() {
@@ -550,7 +556,7 @@ final class PagesController: UIViewController, UICollectionViewDataSource, UICol
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        SmoothScrolling.shared.hold(self, true)
+        moves(true)
         model.hideControls()
     }
 }

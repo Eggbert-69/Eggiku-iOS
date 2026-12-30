@@ -662,9 +662,12 @@ final class LibraryStore {
     private func recount(_ key: SeriesKey) {
         guard let index = entries.firstIndex(where: { $0.id == key }), let record = records[key] else { return }
         let list = record.readable
-        entries[index].total = list.count
-        entries[index].read = list.count { record.marks[$0.id]?.finished == true }
-        entries[index].nextLabel = record.next?.label
+        // Changed in one go, so the screens showing it only update once.
+        var entry = entries[index]
+        entry.total = list.count
+        entry.read = list.count { record.marks[$0.id]?.finished == true }
+        entry.nextLabel = record.next?.label
+        entries[index] = entry
     }
 
     @discardableResult

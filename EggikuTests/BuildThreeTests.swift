@@ -189,6 +189,24 @@ private func empty(_ folder: URL = temporary()) -> LibraryStore { LibraryStore(f
         window.isHidden = true
     }
 
+    @Test func savingWaitsForTheScrollingToStop() async throws {
+        let (model, _, window, library) = try await open(3)
+        func saved() -> Int? { library.records[model.series.key]?.marks[model.chapter.id]?.page }
+        model.isScrolling = true
+        model.moved(to: PagePlace(page: 4, fraction: 0.5), atEnd: false)
+        try await Task.sleep(for: .seconds(3))
+        #expect(saved() != 4)
+        model.isScrolling = false
+        for _ in 0..<30 where saved() != 4 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(saved() == 4)
+        // Leaving doesn't wait for anything.
+        model.isScrolling = true
+        model.moved(to: PagePlace(page: 6, fraction: 0), atEnd: false)
+        _ = await model.finishSaving()?.value
+        #expect(saved() == 6)
+        window.isHidden = true
+    }
+
     @Test func aTallPictureIsCutIntoPiecesThatMeet() throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

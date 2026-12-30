@@ -44,6 +44,8 @@ final class ReaderModel {
     @ObservationIgnored private let savesNext: Bool
     @ObservationIgnored private let deletesRead: Bool
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// The strip is moving. Saving also updates the screens behind the reader, which is enough to drop frames.
+    @ObservationIgnored var isScrolling = false
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var renewing: (id: String, task: Task<[PageImage], Never>)?
     /// The next chapter's pages, fetched while you're still reading this one.
@@ -270,6 +272,7 @@ final class ReaderModel {
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
+                await self?.untilStill()
                 guard !Task.isCancelled else { return }
                 self?.keepTime(done: false)
             }
@@ -318,10 +321,16 @@ final class ReaderModel {
         return (upNext.chapter, upNext.pages.pages)
     }
 
+    /// Waits for the scrolling to stop, but never more than ten seconds. Leaving the reader or the app saves at once anyway.
+    private func untilStill() async {
+        for _ in 0..<50 where isScrolling && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+    }
+
     private func saveSoon() {
         guard saveTask == nil else { return }
         saveTask = Task {
             try? await Task.sleep(for: .seconds(2))
+            await untilStill()
             saveTask = nil
             _ = await finishSaving()?.value
         }
