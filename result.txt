@@ -1,0 +1,10 @@
+COMPAT titles whose stored details differ after one push: 1 of 400
+◇ Test failuresAreNamed(status:error:) started.
+✔ Test failuresAreNamed(status:error:) with 5 test cases passed after 0.016 seconds.
+✔ Test run with 10 tests in 0 suites passed after 0.019 seconds.
+✔ Test run with 17 tests in 0 suites passed after 1.018 seconds.
+✔ Test run with 2 tests in 0 suites passed after 0.001 seconds.
+✔ Test run with 20 tests in 3 suites passed after 0.435 seconds.
+✔ Test run with 3 tests in 0 suites passed after 0.003 seconds.
+✔ Test run with 8 tests in 0 suites passed after 0.002 seconds.
+exit 0
