@@ -1,0 +1,5 @@
+/Users/runner/work/Eggiku-iOS/Eggiku-iOS/Eggiku/Data/ChapterAlerts.swift:45:37: warning: 'submit' was deprecated in iOS 27.0: Use -submitTaskRequest:completionHandler: (Swift: submitTaskRequest(_:completionHandler:), or 'try await submitTaskRequest(_:)') to capture all error conditions [#DeprecatedDeclaration]
+/Users/runner/work/Eggiku-iOS/Eggiku-iOS/Eggiku/Look/SmoothScrolling.swift:20:32: warning: 'displayLink(withTarget:selector:)' was deprecated in iOS 27.0: Use the equivalent display link API on UIWindowScene [#DeprecatedDeclaration]
+/Users/runner/work/Eggiku-iOS/Eggiku-iOS/Eggiku/Screens/SeriesScreen.swift:124:90: warning: main actor-isolated static property 'space' can not be referenced from a Sendable closure
+/Users/runner/work/Eggiku-iOS/Eggiku-iOS/EggikuTests/BuildThreeTests.swift:77:22: warning: 'init(frame:)' was deprecated in iOS 26.0: Use init(windowScene:) instead. [#DeprecatedDeclaration]
+/Users/runner/work/Eggiku-iOS/Eggiku-iOS/EggikuTests/ReaderPlaceTests.swift:19:18: warning: 'init(frame:)' was deprecated in iOS 26.0: Use init(windowScene:) instead. [#DeprecatedDeclaration]

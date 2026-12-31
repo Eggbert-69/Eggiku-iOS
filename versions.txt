@@ -1,0 +1,13 @@
+Xcode 27.1
+Build version 27A9275
+-- iOS 27.0 --
+    iPhone 18 Pro (60A4A74A-640F-4600-ABC5-2D85354622DE) (Shutdown) 
+    iPhone 18 Pro Max (F009E434-8C1E-4D9B-B5D1-8995E032D0AB) (Shutdown) 
+-- iOS 27.1 --
+    iPhone Duo (02705C03-0C87-48E3-9E18-DA670F27CAE9) (Shutdown) 
+-- iOS 27.2 --
+    iPhone 18 Pro Max (8032D466-0CD8-413E-84DF-4E303703E126) (Shutdown) 
+    iPhone 18 Pro (F852F897-E237-4900-A00E-504F5C61EED1) (Shutdown) 
+-- iOS 27.2 --
+    iPhone Duo (76F23A9A-4125-41F1-BB30-303F85A79E46) (Shutdown) 
+	ui                  Get or Set UI options

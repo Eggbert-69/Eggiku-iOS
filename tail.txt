@@ -1,0 +1,30 @@
+2026-12-31 00:16:01.701 appintentsnltrainingprocessor[6723:22648] No AppShortcuts found - Skipping.
+
+RegisterExecutionPolicyException /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app/PlugIns/EggikuTests.xctest (in target 'EggikuTests' from project 'Eggiku')
+    cd /Users/runner/work/Eggiku-iOS/Eggiku-iOS
+    builtin-RegisterExecutionPolicyException /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app/PlugIns/EggikuTests.xctest
+
+Touch /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app/PlugIns/EggikuTests.xctest (in target 'EggikuTests' from project 'Eggiku')
+    cd /Users/runner/work/Eggiku-iOS/Eggiku-iOS
+    /usr/bin/touch -c /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app/PlugIns/EggikuTests.xctest
+
+RegisterExecutionPolicyException /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app (in target 'Eggiku' from project 'Eggiku')
+    cd /Users/runner/work/Eggiku-iOS/Eggiku-iOS
+    builtin-RegisterExecutionPolicyException /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app
+
+Validate /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app (in target 'Eggiku' from project 'Eggiku')
+    cd /Users/runner/work/Eggiku-iOS/Eggiku-iOS
+    builtin-validationUtility /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app -shallow-bundle -infoplist-subpath Info.plist
+
+Touch /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app (in target 'Eggiku' from project 'Eggiku')
+    cd /Users/runner/work/Eggiku-iOS/Eggiku-iOS
+    /usr/bin/touch -c /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Products/Debug-iphonesimulator/Eggiku.app
+
+PruneExplicitPrecompiledModules /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/runner/work/Eggiku-iOS/Eggiku-iOS/build/dd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+
+** TEST BUILD SUCCEEDED **
+

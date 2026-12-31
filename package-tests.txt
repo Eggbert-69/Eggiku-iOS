@@ -1,0 +1,249 @@
+Building for debugging...
+[Computing dependencies]
+[Constructing description]
+[Pre-planning 1 / 530]
+[Planning deferred tasks]
+[108 / 252]
+[111 / 255] EggikuBackup
+[115 / 302]
+[117 / 302]
+[118 / 302]
+[120 / 302]
+[121 / 302]
+[123 / 302]
+[126 / 302]
+[128 / 302]
+[129 / 302]
+[130 / 302]
+[134 / 302]
+[135 / 302]
+[136 / 302]
+[137 / 302]
+[138 / 302]
+[140 / 302]
+[143 / 302]
+[144 / 302]
+[145 / 302]
+[146 / 302]
+[150 / 302] EggikuSourceAPI
+[150 / 302] EggikuBackup
+[170 / 302] EggikuSuwayomi
+[171 / 302] EggikuSuwayomi
+[172 / 302] EggikuFiles
+[173 / 302] EggikuSourceAPI
+[175 / 302] EggikuSourceAPI
+[177 / 302] EggikuBackup
+[183 / 304] EggikuSync
+[184 / 304] EggikuSourceAPI
+[190 / 304]
+[191 / 305] EggikuFiles
+[195 / 314] EggikuSync
+[195 / 314] EggikuSuwayomi
+[209 / 314] EggikuSync
+[210 / 314] EggikuSync
+[211 / 314] EggikuSync
+[218 / 314] EggikuSyncTests-product
+[219 / 314] EggikuMangaDexTests-product
+[227 / 314] EggikuSuwayomi
+[235 / 316] EggikuSuwayomiTests-product
+[236 / 316] EggikuSourceAPITests-product
+[239 / 325] EggikuMangaDex
+[245 / 325] EggikuBackup-product
+[250 / 327] EggikuBackupTests-product
+[250 / 331] EggikuMangaDexTests-product
+[255 / 335]
+[255 / 339] EggikuSyncTests-product
+[256 / 343]
+[260 / 343] EggikuMangaDexTests-product
+[261 / 343] EggikuSourceAPITests-product
+[272 / 343] EggikuBackupTests-product
+[276 / 343] EggikuSyncTests-product
+[285 / 343] EggikuMangaDexTests-product
+[296 / 343] EggikuSuwayomiTests-product
+[297 / 343] EggikuSourceAPITests-product
+[298 / 343] EggikuSourceAPITests-product
+[299 / 343] EggikuSourceAPITests-product
+[301 / 343] EggikuSourceAPITests-product
+[303 / 343] EggikuSourceAPITests-product
+[304 / 343] EggikuSuwayomiTests-product
+[306 / 343] EggikuSuwayomiTests-product
+[307 / 343] EggikuSyncTests-product
+[308 / 343] EggikuFilesTests-product
+[310 / 343] EggikuFilesTests-product
+[311 / 343] EggikuMangaDexTests-product
+[312 / 343] EggikuMangaDexTests-product
+[313 / 343] EggikuSuwayomiTests-product
+[315 / 343] EggikuBackupTests-product
+[318 / 343] EggikuSyncTests-product
+[323 / 343] EggikuSourceAPITests-product
+[329 / 343] EggikuFilesTests-product
+[335 / 343] EggikuMangaDexTests-product
+[337 / 343] EggikuBackupTests-product
+[339 / 343] EggikuBackupTests-product
+[343 / 343] EggikuBackupTests-product
+Build complete! (58.68 sec)
+Test Suite 'All tests' started at 2026-12-31 00:15:52.634.
+Test Suite 'All tests' passed at 2026-12-31 00:15:52.638.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.004) seconds
+Test Suite 'All tests' started at 2026-12-31 00:15:52.900.
+Test Suite 'All tests' passed at 2026-12-31 00:15:52.903.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.003) seconds
+Test Suite 'All tests' started at 2026-12-31 00:15:53.081.
+Test Suite 'All tests' passed at 2026-12-31 00:15:53.086.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.005) seconds
+Test Suite 'All tests' started at 2026-12-31 00:15:53.309.
+Test Suite 'All tests' passed at 2026-12-31 00:15:53.317.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.008) seconds
+Test Suite 'All tests' started at 2026-12-31 00:15:53.564.
+Test Suite 'All tests' passed at 2026-12-31 00:15:53.566.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+Test Suite 'All tests' started at 2026-12-31 00:15:53.744.
+Test Suite 'All tests' passed at 2026-12-31 00:15:53.746.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+➜ Suite RealServerTests skipped.
+◇ Suite RulesTests started.
+◇ Suite UnsafeServerTests started.
+➜ Test sendingTwiceChangesNothingMore() skipped.
+➜ Test anOldChangeFromThisPhoneLoses() skipped.
+➜ Test anEmptyServerGivesNothing() skipped.
+➜ Test aTitleDeletedElsewhereStaysDeleted() skipped.
+➜ Test sendingProgressKeepsAndroidReadingTimes() skipped.
+➜ Test androidCannotOverwriteWithAnOldCopy() skipped.
+➜ Test markingUnreadReachesAndroid() skipped.
+➜ Test changesFromAndroidArrive() skipped.
+➜ Test theServerIsAccepted() skipped.
+➜ Test aWrongKeyIsRefused() skipped.
+➜ Test oneTitleSyncsAndNothingElseChanges() skipped.
+◇ Test aClockRunningAheadIsHeldToNow() started.
+◇ Test theFirstSyncNeverErasesProgress() started.
+◇ Test whenBothMovedTheNewerWins() started.
+◇ Test whoeverMovedWins() started.
+◇ Test partsMatchTheServersOwnExamples() started.
+◇ Test serversWithoutTheProtectionsAreRefused() started.
+◇ Test aWholeLibraryIsNeverRead() started.
+◇ Test aSignInPageIsNotSuccess() started.
+◇ Test settledAndMissingChaptersSendNothing() started.
+✔ Test whenBothMovedTheNewerWins() passed after 0.005 seconds.
+✔ Test aClockRunningAheadIsHeldToNow() passed after 0.005 seconds.
+✔ Test whoeverMovedWins() passed after 0.005 seconds.
+✔ Test partsMatchTheServersOwnExamples() passed after 0.005 seconds.
+✔ Test theFirstSyncNeverErasesProgress() passed after 0.005 seconds.
+✔ Test aSignInPageIsNotSuccess() passed after 0.005 seconds.
+✔ Test settledAndMissingChaptersSendNothing() passed after 0.005 seconds.
+✔ Test aWholeLibraryIsNeverRead() passed after 0.005 seconds.
+✔ Suite RulesTests passed after 0.005 seconds.
+✔ Test serversWithoutTheProtectionsAreRefused() passed after 0.005 seconds.
+✔ Suite UnsafeServerTests passed after 0.005 seconds.
+✔ Test run with 20 tests in 3 suites passed after 0.005 seconds.
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Test anUnknownSeriesIsCalledMissing() started.
+◇ Test titlesFromAnotherSourceAreRefused() started.
+◇ Test signedOutIsNotCalledMissing() started.
+◇ Test adultSourcesNeverReachANormalSearch() started.
+◇ Test siteChecksStopInsteadOfBeingWorkedAround() started.
+◇ Test onlyThisServersPicturesAreAccepted() started.
+◇ Test chapterNumbersAreTidied() started.
+◇ Test readsAWholeSeries() started.
+✔ Test anUnknownSeriesIsCalledMissing() passed after 0.008 seconds.
+✔ Test siteChecksStopInsteadOfBeingWorkedAround() passed after 0.008 seconds.
+✔ Test onlyThisServersPicturesAreAccepted() passed after 0.008 seconds.
+✔ Test chapterNumbersAreTidied() passed after 0.008 seconds.
+✔ Test titlesFromAnotherSourceAreRefused() passed after 0.008 seconds.
+✔ Test signedOutIsNotCalledMissing() passed after 0.008 seconds.
+✔ Test adultSourcesNeverReachANormalSearch() passed after 0.008 seconds.
+✔ Test readsAWholeSeries() passed after 0.009 seconds.
+✔ Test run with 8 tests in 0 suites passed after 0.010 seconds.
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Test searchDefaultsAreEnglishAndNotExplicit() started.
+◇ Test seriesSurvivesSaving() started.
+✔ Test searchDefaultsAreEnglishAndNotExplicit() passed after 0.001 seconds.
+✔ Test seriesSurvivesSaving() passed after 0.001 seconds.
+✔ Test run with 2 tests in 0 suites passed after 0.001 seconds.
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Test strangeIDsAreNeverSent() started.
+◇ Test searchReadsTitlesCoversAndSendsSafeRatings() started.
+◇ Test chaptersFollowVolumesWhenNumbersRestart() started.
+◇ Test aListThatStopsEarlyKeepsTheOldOne() started.
+◇ Test manySeriesShareRequests() started.
+◇ Test chaptersAreNewestFirstWithoutMissingOnes() started.
+◇ Test requestsTakeTurns() started.
+◇ Test hugePageNumbersAndUnsafeNamesAreRefused() started.
+◇ Test onlyVolunteerServersGetReports() started.
+◇ Test pagesBuildBothSizes() started.
+◇ Test seriesWithoutARatingStayOutOfNormalSearches() started.
+◇ Test failuresAreNamed(status:error:) started.
+◇ Test waitingRequestsNoticeANewLimit() started.
+◇ Test rateLimitStopsFurtherRequests() started.
+◇ Test aShortLimitIsWaitedOutOnce() started.
+◇ Test twoChapterOnesMeanVolumesRestart() started.
+◇ Test longChapterListsAreReadToTheEnd() started.
+◇ Test case passing 2 arguments status → 404, error → .notFound to failuresAreNamed(status:error:) started.
+◇ Test case passing 2 arguments status → 403, error → .blocked to failuresAreNamed(status:error:) started.
+◇ Test case passing 2 arguments status → 503, error → .serverUnavailable to failuresAreNamed(status:error:) started.
+◇ Test case passing 2 arguments status → 400, error → .badResponse to failuresAreNamed(status:error:) started.
+◇ Test case passing 2 arguments status → 200, error → .badResponse to failuresAreNamed(status:error:) started.
+✔ Test searchReadsTitlesCoversAndSendsSafeRatings() passed after 0.007 seconds.
+✔ Test strangeIDsAreNeverSent() passed after 0.007 seconds.
+✔ Test chaptersFollowVolumesWhenNumbersRestart() passed after 0.007 seconds.
+✔ Test chaptersAreNewestFirstWithoutMissingOnes() passed after 0.007 seconds.
+✔ Test onlyVolunteerServersGetReports() passed after 0.007 seconds.
+✔ Test seriesWithoutARatingStayOutOfNormalSearches() passed after 0.007 seconds.
+✔ Test hugePageNumbersAndUnsafeNamesAreRefused() passed after 0.007 seconds.
+✔ Test pagesBuildBothSizes() passed after 0.007 seconds.
+✔ Test twoChapterOnesMeanVolumesRestart() passed after 0.007 seconds.
+✔ Test failuresAreNamed(status:error:) with 5 test cases passed after 0.007 seconds.
+✔ Test rateLimitStopsFurtherRequests() passed after 0.023 seconds.
+✔ Test aListThatStopsEarlyKeepsTheOldOne() passed after 0.300 seconds.
+✔ Test manySeriesShareRequests() passed after 0.300 seconds.
+✔ Test longChapterListsAreReadToTheEnd() passed after 0.300 seconds.
+✔ Test waitingRequestsNoticeANewLimit() passed after 0.326 seconds.
+✔ Test requestsTakeTurns() passed after 0.468 seconds.
+✔ Test aShortLimitIsWaitedOutOnce() passed after 1.026 seconds.
+✔ Test run with 17 tests in 0 suites passed after 1.026 seconds.
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Test readsPicturesInOrder() started.
+◇ Test missingFilesStartEmptyAndNewestSaveWins() started.
+◇ Test damagedArchivesFailWithoutCrashing() started.
+◇ Test damagedFilesAreNeverOverwritten() started.
+◇ Test aFailedSaveCanBeTriedAgain() started.
+✔ Test missingFilesStartEmptyAndNewestSaveWins() passed after 0.013 seconds.
+✔ Test damagedFilesAreNeverOverwritten() passed after 0.013 seconds.
+✔ Test readsPicturesInOrder() passed after 0.014 seconds.
+✔ Test aFailedSaveCanBeTriedAgain() passed after 0.021 seconds.
+✔ Test damagedArchivesFailWithoutCrashing() passed after 0.097 seconds.
+✔ Test run with 5 tests in 0 suites passed after 0.097 seconds.
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Test alternateExtensionIDsKeepNativeKeysAndValidateNames() started.
+◇ Test anUnnamedMangaDexIsNotGuessed() started.
+◇ Test restoreKeepsTheSourceAndNeverMergesEqualSlugs() started.
+◇ Test restoreRequiresKnownSourceNamesAndIDs() started.
+◇ Test damagedBackupsFailWithoutCrashing() started.
+◇ Test readsAnAndroidTitle() started.
+◇ Test mismatchOrExternalAddressIsNeverImported() started.
+◇ Test namesTheSourcesItLeavesOutAndKeepsEveryCategory() started.
+◇ Test offersOnlyTitlesItCanBeSureOf() started.
+◇ Test progressUsesNativeChapterKeys() started.
+✔ Test alternateExtensionIDsKeepNativeKeysAndValidateNames() passed after 0.003 seconds.
+✔ Test anUnnamedMangaDexIsNotGuessed() passed after 0.003 seconds.
+✔ Test restoreRequiresKnownSourceNamesAndIDs() passed after 0.003 seconds.
+✔ Test readsAnAndroidTitle() passed after 0.003 seconds.
+✔ Test mismatchOrExternalAddressIsNeverImported() passed after 0.003 seconds.
+✔ Test namesTheSourcesItLeavesOutAndKeepsEveryCategory() passed after 0.003 seconds.
+✔ Test offersOnlyTitlesItCanBeSureOf() passed after 0.003 seconds.
+✔ Test progressUsesNativeChapterKeys() passed after 0.003 seconds.
+✔ Test damagedBackupsFailWithoutCrashing() passed after 0.008 seconds.
+✔ Test restoreKeepsTheSourceAndNeverMergesEqualSlugs() passed after 0.017 seconds.
+✔ Test run with 10 tests in 0 suites passed after 0.018 seconds.
